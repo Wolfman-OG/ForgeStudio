@@ -5,10 +5,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    container: ubuntu:22.04  # the oldest supported base
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update
-      - run: sudo apt-get install -y cmake g++ qt6-base-dev libvulkan-dev dpkg-dev file
+      - run: apt-get update
+      - run: apt-get install -y cmake g++ make qt6-base-dev libgl1-mesa-dev libvulkan-dev dpkg-dev file
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
@@ -22,7 +23,16 @@ jobs:
   install-check:
     needs: build
     runs-on: ubuntu-24.04
-    container: ubuntu:24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - ubuntu:26.04
+          - linuxmintd/mint21-amd64
+          - linuxmintd/mint22-amd64
+    container: ${{ matrix.image }}
     steps:
       - uses: actions/download-artifact@v4
         with:

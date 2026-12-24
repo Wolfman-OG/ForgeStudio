@@ -6,10 +6,13 @@ Current state: Stage 2 (hardware scan). The window shows the detected hardware.
 `forgestudio --scan` prints it and saves `~/.local/share/forgestudio/hardware_baseline.json`.
 
 ## Requirements
-Ubuntu 24.04 or a distribution based on it, x86_64.
+x86_64. Base: Ubuntu 22.04 and Linux Mint 21. CI also installs the same `.deb` on
+Ubuntu 24.04, Ubuntu 26.04 and Linux Mint 22.
+
+Build on the base release, so the package also installs on newer ones.
 
 ## Build
-    sudo apt install cmake g++ qt6-base-dev libvulkan-dev dpkg-dev file
+    sudo apt install cmake g++ qt6-base-dev libvulkan-dev libgl1-mesa-dev dpkg-dev file
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel
     ctest --test-dir build --output-on-failure
