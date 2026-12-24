@@ -1,0 +1,58 @@
+#include "core/app_options.hpp"
+
+#include <QCommandLineParser>
+#include <QFileInfo>
+
+namespace forgestudio {
+namespace {
+
+const QString kWorkspace = QStringLiteral("workspace");
+
+void configure(QCommandLineParser& parser) {
+    parser.addOption({kWorkspace, QStringLiteral("Folder the tools may work in."),
+                      QStringLiteral("dir")});
+}
+
+}  // namespace
+
+AppOptions parseOptions(const QStringList& arguments) {
+    QCommandLineParser parser;
+    configure(parser);
+    const QCommandLineOption help = parser.addHelpOption();
+    const QCommandLineOption version = parser.addVersionOption();
+
+    AppOptions options;
+    if (!parser.parse(arguments)) {
+        options.error = parser.errorText();
+        return options;
+    }
+    options.help = parser.isSet(help);
+    options.version = parser.isSet(version);
+
+    if (!parser.positionalArguments().isEmpty()) {
+        options.error = QStringLiteral("Unexpected argument: %1")
+                            .arg(parser.positionalArguments().constFirst());
+        return options;
+    }
+
+    if (parser.isSet(kWorkspace)) {
+        const QString value = parser.value(kWorkspace);
+        const QFileInfo info(value);
+        if (value.isEmpty() || !info.isDir()) {
+            options.error = QStringLiteral("Workspace is not a folder: %1").arg(value);
+            return options;
+        }
+        options.workspace = info.canonicalFilePath();
+    }
+    return options;
+}
+
+QString helpText() {
+    return QStringLiteral(
+        "Usage: forgestudio [options]\n"
+        "  --workspace <dir>  Folder the tools may work in.\n"
+        "  -h, --help         Show this help.\n"
+        "  -v, --version      Show the version.\n");
+}
+
+}  // namespace forgestudio

@@ -1,0 +1,36 @@
+name: build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y cmake g++ qt6-base-dev dpkg-dev file
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - run: cpack -G DEB
+        working-directory: build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forgestudio-deb
+          path: build/*.deb
+          if-no-files-found: error
+  install-check:
+    needs: build
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: forgestudio-deb
+      - run: apt-get update && apt-get install -y ./*.deb
+      - run: forgestudio --version
+      - name: Window stays open
+        run: |
+          code=0
+          QT_QPA_PLATFORM=offscreen timeout 5 forgestudio || code=$?
+          test "$code" -eq 124
