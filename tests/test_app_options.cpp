@@ -45,6 +45,7 @@ private slots:
     void helpAndVersion() {
         QVERIFY(parseOptions({"forgestudio", "--help"}).help);
         QVERIFY(parseOptions({"forgestudio", "--version"}).version);
+        QVERIFY(parseOptions({"forgestudio", "--scan"}).scan);
     }
 };
 

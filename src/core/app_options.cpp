@@ -11,6 +11,8 @@ const QString kWorkspace = QStringLiteral("workspace");
 void configure(QCommandLineParser& parser) {
     parser.addOption({kWorkspace, QStringLiteral("Folder the tools may work in."),
                       QStringLiteral("dir")});
+    parser.addOption({QStringLiteral("scan"),
+                      QStringLiteral("Scan the hardware, save and print the result.")});
 }
 
 }  // namespace
@@ -28,6 +30,7 @@ AppOptions parseOptions(const QStringList& arguments) {
     }
     options.help = parser.isSet(help);
     options.version = parser.isSet(version);
+    options.scan = parser.isSet(QStringLiteral("scan"));
 
     if (!parser.positionalArguments().isEmpty()) {
         options.error = QStringLiteral("Unexpected argument: %1")
@@ -51,6 +54,7 @@ QString helpText() {
     return QStringLiteral(
         "Usage: forgestudio [options]\n"
         "  --workspace <dir>  Folder the tools may work in.\n"
+        "  --scan             Scan the hardware, save and print the result.\n"
         "  -h, --help         Show this help.\n"
         "  -v, --version      Show the version.\n");
 }

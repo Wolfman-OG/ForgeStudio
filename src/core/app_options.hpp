@@ -10,6 +10,7 @@ struct AppOptions {
     QString error;      // empty on success
     bool help = false;
     bool version = false;
+    bool scan = false;
 };
 
 // `arguments` includes the program name, as QCoreApplication::arguments() does.

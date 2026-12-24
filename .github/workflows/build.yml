@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update
-      - run: sudo apt-get install -y cmake g++ qt6-base-dev dpkg-dev file
+      - run: sudo apt-get install -y cmake g++ qt6-base-dev libvulkan-dev dpkg-dev file
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
@@ -29,6 +29,11 @@ jobs:
           name: forgestudio-deb
       - run: apt-get update && apt-get install -y ./*.deb
       - run: forgestudio --version
+      - name: Hardware scan
+        run: |
+          forgestudio --scan | tee scan.json
+          grep -q '"ram_total_bytes"' scan.json
+          test -s "$HOME/.local/share/forgestudio/hardware_baseline.json"
       - name: Window stays open
         run: |
           code=0
