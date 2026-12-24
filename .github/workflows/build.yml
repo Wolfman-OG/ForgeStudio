@@ -49,3 +49,9 @@ jobs:
           code=0
           QT_QPA_PLATFORM=offscreen timeout 5 forgestudio || code=$?
           test "$code" -eq 124
+      - name: X11 window stays open
+        run: |
+          apt-get install -y xvfb xauth
+          code=0
+          QT_QPA_PLATFORM=xcb xvfb-run -a timeout 5 forgestudio || code=$?
+          test "$code" -eq 124
