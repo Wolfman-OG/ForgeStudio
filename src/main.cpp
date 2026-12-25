@@ -10,6 +10,8 @@
 
 #include "core/app_options.hpp"
 #include "core/hardware.hpp"
+#include "core/manifest.hpp"
+#include "core/models.hpp"
 #include "core/runtime.hpp"
 #include "ui/main_window.hpp"
 
@@ -36,9 +38,11 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    // --scan and --setup-runtime must work without a display.
+    // The command-line modes must work without a display.
     std::unique_ptr<QCoreApplication> app;
-    if (options.scan || options.setupRuntime) {
+    const bool headless = options.scan || options.setupRuntime || options.listModels ||
+                          !options.downloadModel.isEmpty();
+    if (headless) {
         app = std::make_unique<QCoreApplication>(argc, argv);
     } else {
         app = std::make_unique<QApplication>(argc, argv);
@@ -76,6 +80,73 @@ int main(int argc, char* argv[]) {
     }
     forgestudio::RuntimeInstaller installer(spec, dataDir);
 
+    QFile modelFile(QStringLiteral(":/config/models.json"));
+    QString modelError;
+    const auto models = forgestudio::parseModels(
+        modelFile.open(QIODevice::ReadOnly) ? modelFile.readAll() : QByteArray(), &modelError);
+    if (!modelError.isEmpty()) {
+        err << modelError << '\n';
+        return 1;
+    }
+    forgestudio::ModelInstaller modelInstaller(dataDir);
+
+    if (options.listModels || !options.downloadModel.isEmpty()) {
+        const auto manifestPath = dataDir + QStringLiteral("/runtime_manifest.json");
+        const QString variant =
+            forgestudio::readManifest(manifestPath)["variant"].toString();
+        auto machine = hardware;
+        machine.diskFreeBytes = forgestudio::modelDiskBytes(hardware, dataDir);
+        const auto fits = forgestudio::fitModels(
+            models, machine,
+            variant.isEmpty() ? !hardware.gpus.isEmpty() : variant == QStringLiteral("vulkan"));
+        if (options.listModels) {
+            for (const auto& option : fits) {
+                out << option.model.id << "  " << option.model.name << "  about "
+                    << QString::number(option.model.approxBytes / 1e9, 'f', 1) << " GB  "
+                    << option.model.license << (option.onGpu ? "  GPU" : "  CPU")
+                    << (option.recommended ? "  (recommended)" : "") << '\n';
+            }
+            if (fits.isEmpty()) {
+                out << "No listed model fits this computer.\n";
+            }
+            return 0;
+        }
+        for (const auto& option : fits) {
+            if (option.model.id != options.downloadModel) {
+                continue;
+            }
+            using Models = forgestudio::ModelInstaller;
+            int shown = -1;
+            QObject::connect(&modelInstaller, &Models::progress, app.get(),
+                             [&](qint64 received, qint64 total) {
+                                 const int tenth = total > 0 ? int(received * 10 / total) : 0;
+                                 if (tenth > shown) {
+                                     shown = tenth;
+                                     out << tenth * 10 << "%\n";
+                                     out.flush();
+                                 }
+                             });
+            QObject::connect(&modelInstaller, &Models::finished, app.get(),
+                             [&](bool ok, const QString& error) {
+                                 if (ok) {
+                                     out << "Model ready\n";
+                                 } else {
+                                     err << error << '\n';
+                                 }
+                                 out.flush();
+                                 err.flush();
+                                 QCoreApplication::exit(ok ? 0 : 1);
+                             });
+            const auto chosen = option.model;
+            QMetaObject::invokeMethod(
+                app.get(), [&modelInstaller, chosen] { modelInstaller.start(chosen); },
+                Qt::QueuedConnection);
+            return app->exec();
+        }
+        err << "Not a model that fits this computer: " << options.downloadModel << '\n';
+        return 1;
+    }
+
     if (options.setupRuntime) {
         using Installer = forgestudio::RuntimeInstaller;
         QObject::connect(&installer, &Installer::status, app.get(), [&out](const QString& text) {
@@ -101,6 +172,7 @@ int main(int argc, char* argv[]) {
 
     forgestudio::MainWindow window(options.workspace, hardware);
     window.show();
+    window.setModels(models, &modelInstaller, dataDir);
     window.setUpRuntime(&installer);
     return app->exec();
 }

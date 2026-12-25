@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.3.0 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,6 +13,8 @@ include(GNUInstallDirs)
 add_library(forgestudio_core STATIC
     src/core/app_options.cpp
     src/core/downloader.cpp
+    src/core/manifest.cpp
+    src/core/models.cpp
     src/core/runtime.cpp
     src/core/gpu_vulkan.cpp
     src/core/hardware.cpp
@@ -23,10 +25,11 @@ target_link_libraries(forgestudio_core PUBLIC Qt6::Core Qt6::Network Vulkan::Vul
 add_executable(forgestudio
     src/main.cpp
     src/ui/main_window.cpp
+    src/ui/model_panel.cpp
 )
 qt_add_resources(forgestudio "config"
     PREFIX "/"
-    FILES config/llama_runtime.json
+    FILES config/llama_runtime.json config/models.json
 )
 target_link_libraries(forgestudio PRIVATE forgestudio_core Qt6::Widgets)
 target_compile_definitions(forgestudio PRIVATE FORGESTUDIO_VERSION="${PROJECT_VERSION}")

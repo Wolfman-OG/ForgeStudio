@@ -5,6 +5,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "core/manifest.hpp"
+#include "core/models.hpp"
 #include "core/runtime.hpp"
 
 using namespace forgestudio;
@@ -34,6 +36,12 @@ public:
                 if (at >= 0) {
                     lastOffset = request.mid(at + 13, request.indexOf('-', at + 13) - at - 13)
                                      .toLongLong();
+                }
+                if (honourRange && lastOffset > 0 && lastOffset >= body.size()) {
+                    socket->write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\n"
+                                  "Connection: close\r\n\r\n");
+                    socket->disconnectFromHost();
+                    return;
                 }
                 const bool partial = honourRange && lastOffset > 0;
                 const QByteArray data = partial ? body.mid(lastOffset) : body;
@@ -145,6 +153,74 @@ private slots:
         const QString target = dir.filePath("file");
         QVERIFY(!download({server.url(), target, body_.size(), hashOf(body_)}));
         QCOMPARE(contents(target + ".part").size(), 1000);
+    }
+    void unknownSize() {
+        FileServer server;
+        server.body = body_;
+        QTemporaryDir dir;
+        DownloadSpec spec{server.url(), dir.filePath("file"), 0, hashOf(body_), body_.size() * 2};
+        writeFile(spec.destination + ".part", body_.left(5000));
+        QVERIFY(download(spec));
+        QCOMPARE(contents(spec.destination), body_);
+        // A complete partial file gets HTTP 416 and is then verified.
+        QVERIFY(QFile::rename(spec.destination, spec.destination + ".part"));
+        QVERIFY(download(spec));
+        QCOMPARE(contents(spec.destination), body_);
+        // Over the limit: rejected.
+        QFile::remove(spec.destination);
+        spec.maxSize = 1000;
+        QVERIFY(!download(spec));
+    }
+    void installsModelAndKeepsRuntimeKeys() {
+        FileServer server;
+        server.body = body_;
+        QTemporaryDir dir;
+        QVERIFY(updateManifest(dir.filePath("runtime_manifest.json"), {{"variant", "cpu"}}));
+        ModelInfo model;
+        model.id = "m";
+        model.file = "m.gguf";
+        model.sha256 = hashOf(body_);
+        model.approxBytes = body_.size();
+        model.url = server.url();
+        ModelInstaller installer(dir.path());
+        QSignalSpy spy(&installer, &ModelInstaller::finished);
+        installer.start(model);
+        QVERIFY(spy.wait(10000));
+        QVERIFY2(spy.first().at(0).toBool(), qPrintable(spy.first().at(1).toString()));
+        QCOMPARE(installedModel(dir.path()), QString("m"));
+        QCOMPARE(readManifest(dir.filePath("runtime_manifest.json"))["variant"].toString(),
+                 QString("cpu"));
+    }
+    void fitsSimulatedMachines() {
+        QFile file(QStringLiteral(SOURCE_DIR "/config/models.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QString error;
+        const auto models = parseModels(file.readAll(), &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        const auto ids = [](const QList<ModelOption>& options) {
+            QStringList out;
+            for (const auto& o : options) {
+                out << o.model.id + (o.recommended ? "*" : "") + (o.onGpu ? "/gpu" : "");
+            }
+            return out.join(' ');
+        };
+        const quint64 GiB = 1ULL << 30;
+        HardwareProfile hw;
+        hw.diskFreeBytes = 100 * GiB;
+        hw.ramTotalBytes = 76 * GiB / 10;  // "8 GB"
+        QCOMPARE(ids(fitModels(models, hw, false)), QString("qwen3-4b*"));
+        hw.ramTotalBytes = 155 * GiB / 10;  // "16 GB"
+        QCOMPARE(ids(fitModels(models, hw, false)), QString("qwen3-4b qwen3-8b* qwen3-14b"));
+        hw.ramTotalBytes = 31 * GiB;  // "32 GB"
+        QCOMPARE(ids(fitModels(models, hw, false)), QString("qwen3-4b qwen3-8b* qwen3-14b"));
+        hw.gpus.append({"GPU", false, 12 * GiB});
+        QCOMPARE(ids(fitModels(models, hw, true)),
+                 QString("qwen3-4b/gpu qwen3-8b/gpu qwen3-14b*/gpu"));
+        QCOMPARE(ids(fitModels(models, hw, false)), QString("qwen3-4b qwen3-8b* qwen3-14b"));
+        hw.diskFreeBytes = 4 * GiB;
+        QCOMPARE(ids(fitModels(models, hw, false)), QString("qwen3-4b*"));
+        hw.diskFreeBytes = GiB;
+        QVERIFY(fitModels(models, hw, false).isEmpty());
     }
     void parsesShippedManifest() {
         QFile file(QStringLiteral(SOURCE_DIR "/config/llama_runtime.json"));

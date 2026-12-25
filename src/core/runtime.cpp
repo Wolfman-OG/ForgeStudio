@@ -6,7 +6,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QSaveFile>
+
+#include "core/manifest.hpp"
 
 namespace forgestudio {
 namespace {
@@ -190,13 +191,9 @@ void RuntimeInstaller::variantFailed(const QString& reason) {
 }
 
 void RuntimeInstaller::succeed() {
-    QSaveFile file(dataDir_ + "/runtime_manifest.json");
-    const QByteArray data = QJsonDocument(QJsonObject{{"schema", 1},
-                                                      {"llama_tag", spec_.tag},
-                                                      {"variant", variant_},
-                                                      {"server_path", serverPath_}})
-                                .toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+    if (!updateManifest(dataDir_ + "/runtime_manifest.json", {{"llama_tag", spec_.tag},
+                                                             {"variant", variant_},
+                                                             {"server_path", serverPath_}})) {
         done(false, QStringLiteral("Cannot write runtime_manifest.json"));
         return;
     }

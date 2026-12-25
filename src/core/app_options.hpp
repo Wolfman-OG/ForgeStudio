@@ -12,6 +12,8 @@ struct AppOptions {
     bool version = false;
     bool scan = false;
     bool setupRuntime = false;
+    bool listModels = false;
+    QString downloadModel;  // model id
 };
 
 // `arguments` includes the program name, as QCoreApplication::arguments() does.

@@ -47,6 +47,9 @@ private slots:
         QVERIFY(parseOptions({"forgestudio", "--version"}).version);
         QVERIFY(parseOptions({"forgestudio", "--scan"}).scan);
         QVERIFY(parseOptions({"forgestudio", "--setup-runtime"}).setupRuntime);
+        QVERIFY(parseOptions({"forgestudio", "--list-models"}).listModels);
+        QCOMPARE(parseOptions({"forgestudio", "--download-model", "x"}).downloadModel, QString("x"));
+        QVERIFY(!parseOptions({"forgestudio", "--download-model="}).error.isEmpty());
     }
 };
 

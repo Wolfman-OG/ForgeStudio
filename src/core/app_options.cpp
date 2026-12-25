@@ -13,6 +13,10 @@ void configure(QCommandLineParser& parser) {
                       QStringLiteral("dir")});
     parser.addOption({QStringLiteral("setup-runtime"),
                       QStringLiteral("Download and test llama.cpp without opening a window.")});
+    parser.addOption({QStringLiteral("list-models"),
+                      QStringLiteral("List the models that fit this computer.")});
+    parser.addOption({QStringLiteral("download-model"),
+                      QStringLiteral("Download one of the listed models."), QStringLiteral("id")});
     parser.addOption({QStringLiteral("scan"),
                       QStringLiteral("Scan the hardware, save and print the result.")});
 }
@@ -34,6 +38,12 @@ AppOptions parseOptions(const QStringList& arguments) {
     options.version = parser.isSet(version);
     options.scan = parser.isSet(QStringLiteral("scan"));
     options.setupRuntime = parser.isSet(QStringLiteral("setup-runtime"));
+    options.listModels = parser.isSet(QStringLiteral("list-models"));
+    options.downloadModel = parser.value(QStringLiteral("download-model"));
+    if (parser.isSet(QStringLiteral("download-model")) && options.downloadModel.isEmpty()) {
+        options.error = QStringLiteral("--download-model needs a model id");
+        return options;
+    }
 
     if (!parser.positionalArguments().isEmpty()) {
         options.error = QStringLiteral("Unexpected argument: %1")
@@ -59,6 +69,8 @@ QString helpText() {
         "  --workspace <dir>  Folder the tools may work in.\n"
         "  --scan             Scan the hardware, save and print the result.\n"
         "  --setup-runtime    Download and test llama.cpp without opening a window.\n"
+        "  --list-models      List the models that fit this computer.\n"
+        "  --download-model <id>  Download one of the listed models.\n"
         "  -h, --help         Show this help.\n"
         "  -v, --version      Show the version.\n");
 }

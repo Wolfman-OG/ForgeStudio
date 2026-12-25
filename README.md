@@ -2,7 +2,12 @@
 
 Local AI coding workspace built on `llama.cpp`, written in C++20 with Qt 6.
 
-Current state: Stage 3 (runtime download). On first launch the app downloads a pinned `llama.cpp`
+Current state: Stage 4 (model choice). After setting up `llama.cpp` the app offers the listed models that
+fit (`config/models.json`) and downloads the one you choose. `--list-models` and
+`--download-model <id>` do the same without a window. Tool calling has not been verified
+for these models yet; see `tests/model_tool_call.py`.
+
+Runtime setup: On first launch the app downloads a pinned `llama.cpp`
 build (`config/llama_runtime.json`), checks its SHA-256, test-runs it and falls back from
 Vulkan to CPU. `forgestudio --setup-runtime` does the same without a window.
 The window shows the detected hardware.

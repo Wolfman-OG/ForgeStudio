@@ -1,5 +1,7 @@
 #include "ui/main_window.hpp"
 
+#include "ui/model_panel.hpp"
+
 #include <QLabel>
 #include <QLocale>
 #include <QProgressBar>
@@ -62,6 +64,7 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     layout->addWidget(progress_);
     layout->addWidget(button_, 0, Qt::AlignCenter);
     layout->addStretch();
+    layout_ = layout;
     setCentralWidget(central);
 
     statusBar()->showMessage(workspace.isEmpty()
@@ -92,6 +95,9 @@ void MainWindow::setUpRuntime(RuntimeInstaller* installer) {
                 runtimeStatus_->setText(
                     ok ? QStringLiteral("llama.cpp is ready (%1 build)").arg(installer->variant())
                        : error);
+                if (ok) {
+                    offerModels(installer->variant() == QStringLiteral("vulkan"));
+                }
             });
     connect(button_, &QPushButton::clicked, this, [this, installer, begin] {
         if (busy_) {
@@ -101,6 +107,33 @@ void MainWindow::setUpRuntime(RuntimeInstaller* installer) {
         }
     });
     begin();
+}
+
+void MainWindow::setModels(const QList<ModelInfo>& models, ModelInstaller* installer,
+                           const QString& dataDir) {
+    models_ = models;
+    dataDir_ = dataDir;
+    modelPanel_ = new ModelPanel(installer, this);
+    modelPanel_->hide();
+    layout_->insertWidget(layout_->count() - 1, modelPanel_, 0, Qt::AlignHCenter);
+}
+
+void MainWindow::offerModels(bool vulkan) {
+    if (modelPanel_ == nullptr) {
+        return;
+    }
+    const QString installed = installedModel(dataDir_);
+    for (const ModelInfo& model : models_) {
+        if (model.id == installed) {
+            runtimeStatus_->setText(runtimeStatus_->text() +
+                                    QStringLiteral("\nModel: %1").arg(model.name));
+            return;
+        }
+    }
+    HardwareProfile hardware = hardware_;
+    hardware.diskFreeBytes = modelDiskBytes(hardware_, dataDir_);
+    modelPanel_->setOptions(fitModels(models_, hardware, vulkan));
+    modelPanel_->show();
 }
 
 }  // namespace forgestudio

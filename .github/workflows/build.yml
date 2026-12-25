@@ -48,6 +48,8 @@ jobs:
         run: |
           forgestudio --setup-runtime
           grep -q '"variant": "cpu"' "$HOME/.local/share/forgestudio/runtime_manifest.json"
+      - name: List models (downloads nothing)
+        run: forgestudio --list-models
       - name: Window stays open
         run: |
           code=0
