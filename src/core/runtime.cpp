@@ -7,6 +7,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include <algorithm>
+
 #include "core/manifest.hpp"
 
 namespace forgestudio {
@@ -105,7 +107,10 @@ void RuntimeInstaller::start(const HardwareProfile& hardware) {
         done(false, QStringLiteral("Only x86_64 is supported, not %1").arg(hardware.arch));
         return;
     }
-    install(hardware.gpus.isEmpty() ? QStringLiteral("cpu") : QStringLiteral("vulkan"));
+    // Integrated graphics share the CPU's memory and are untested, so they use the CPU build.
+    const bool discrete = std::any_of(hardware.gpus.begin(), hardware.gpus.end(),
+                                      [](const GpuInfo& gpu) { return !gpu.integrated; });
+    install(discrete ? QStringLiteral("vulkan") : QStringLiteral("cpu"));
 }
 
 const RuntimeAsset& RuntimeInstaller::asset() const {

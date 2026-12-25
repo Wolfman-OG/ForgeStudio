@@ -271,6 +271,21 @@ private slots:
         QVERIFY(spy.last().at(0).toBool());
         QCOMPARE(server.requests, requests);
     }
+    void integratedGraphicsUseTheCpuBuild() {
+        QTemporaryDir dir;
+        HardwareProfile hardware;
+        hardware.arch = "x86_64";
+        hardware.gpus.append({"Integrated", true, 1});
+        FileServer server;
+        server.body = "not an archive";
+        const RuntimeAsset cpu{server.url(), server.body.size(), hashOf(server.body)};
+        const RuntimeAsset vulkan{QUrl("http://127.0.0.1:1/v"), 1, QString(64, 'a')};
+        RuntimeInstaller installer({"t2", cpu, vulkan}, dir.path());
+        QSignalSpy spy(&installer, &RuntimeInstaller::finished);
+        installer.start(hardware);
+        QVERIFY(spy.wait(20000));
+        QCOMPARE(installer.variant(), QString("cpu"));
+    }
 };
 
 QTEST_GUILESS_MAIN(RuntimeTest)

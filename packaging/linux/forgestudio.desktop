@@ -3,5 +3,6 @@ Type=Application
 Name=ForgeStudio
 Comment=Local AI coding workspace
 Exec=forgestudio
+Icon=forgestudio
 Terminal=false
 Categories=Development;

@@ -15,6 +15,14 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
       - run: cpack -G DEB
         working-directory: build
+      - name: Older package, for the upgrade test
+        run: cpack -G DEB -R 0.0.1 -B old
+        working-directory: build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: old-deb
+          path: build/old/*.deb
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: forgestudio-deb
@@ -37,17 +45,31 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: forgestudio-deb
-      - run: apt-get update && apt-get install -y ./*.deb
-      - run: forgestudio --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: old-deb
+          path: old
+      - name: Install the older package
+        run: apt-get update && apt-get install -y ./old/*.deb && forgestudio --version
+      - name: First-run download survives being killed
+        run: |
+          timeout -s KILL 1 forgestudio --setup-runtime || true
+          forgestudio --setup-runtime
+          grep -q '"variant": "cpu"' "$HOME/.local/share/forgestudio/runtime_manifest.json"
+      - name: Upgrade keeps user data
+        run: |
+          manifest="$HOME/.local/share/forgestudio/runtime_manifest.json"
+          cp "$manifest" before.json
+          apt-get install -y ./*.deb
+          forgestudio --version | grep -vq ' 0\.0\.1$'
+          cmp before.json "$manifest"
+          test -f /usr/share/applications/forgestudio.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/forgestudio.svg
       - name: Hardware scan
         run: |
           forgestudio --scan | tee scan.json
           grep -q '"ram_total_bytes"' scan.json
           test -s "$HOME/.local/share/forgestudio/hardware_baseline.json"
-      - name: Download and test llama.cpp
-        run: |
-          forgestudio --setup-runtime
-          grep -q '"variant": "cpu"' "$HOME/.local/share/forgestudio/runtime_manifest.json"
       - name: List models (downloads nothing)
         run: forgestudio --list-models
       - name: Window stays open
@@ -61,3 +83,28 @@ jobs:
           code=0
           QT_QPA_PLATFORM=xcb xvfb-run -a timeout 5 forgestudio || code=$?
           test "$code" -eq 124
+      - name: Uninstall removes the app and keeps models
+        run: |
+          apt-get remove -y forgestudio
+          test ! -e /usr/bin/forgestudio
+          test -f "$HOME/.local/share/forgestudio/runtime_manifest.json"
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: install-check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: forgestudio-deb
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test -f "forgestudio_${version}_amd64.deb"  # the tag must match the built version
+          sha256sum forgestudio_*.deb > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" forgestudio_*.deb SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --prerelease --title "ForgeStudio $version" \
+            --notes "Pre-release: not yet run with a real model on real hardware. Install with: sudo apt install ./forgestudio_${version}_amd64.deb"

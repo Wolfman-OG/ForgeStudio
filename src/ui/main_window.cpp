@@ -6,6 +6,8 @@
 #include "ui/models_dialog.hpp"
 #include "ui/server_panel.hpp"
 
+#include <QDialog>
+#include <QFile>
 #include <QHBoxLayout>
 
 #include <QLabel>
@@ -14,6 +16,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QTextBrowser>
 #include <QVBoxLayout>
 
 namespace forgestudio {
@@ -85,6 +88,9 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     header_ = new QHBoxLayout;
     header_->addStretch();
     header_->addWidget(modelsButton_);
+    auto* help = new QPushButton(QStringLiteral("Help"), this);
+    header_->addWidget(help);
+    connect(help, &QPushButton::clicked, this, &MainWindow::showHelp);
 
     auto* central = new QWidget(this);
     auto* outer = new QVBoxLayout(central);
@@ -226,6 +232,21 @@ void MainWindow::restartModel() {
     pages_->setCurrentWidget(chat_);
     restart_ = true;
     server_->stop();
+}
+
+void MainWindow::showHelp() {
+    auto* dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(QStringLiteral("ForgeStudio help"));
+    dialog->resize(720, 600);
+    auto* text = new QTextBrowser(dialog);
+    text->setObjectName(QStringLiteral("help"));
+    QFile file(QStringLiteral(":/HELP.md"));
+    text->setMarkdown(file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll())
+                                                     : QStringLiteral("Help is not available."));
+    auto* layout = new QVBoxLayout(dialog);
+    layout->addWidget(text);
+    dialog->open();
 }
 
 void MainWindow::showModels() {

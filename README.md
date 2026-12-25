@@ -2,9 +2,8 @@
 
 Local AI coding workspace built on `llama.cpp`, written in C++20 with Qt 6.
 
-Current state: Stage 8 (chat window). Choose a project folder, ask for something, and review
-the diff of any change before approving it. Your home folder itself cannot be chosen.
-**Models…** switches, downloads or deletes models.
+Current state: 0.9.0, a pre-release. It has not yet been run with a real model on real
+hardware. See [HELP.md](HELP.md) to install and use it.
 
 From a terminal: `forgestudio --workspace <dir> --ask "What is in this folder?"`. Files are
 changed only with `--allow-writes`, without asking.
@@ -24,7 +23,7 @@ for these models yet; see `tests/model_tool_call.py`.
 
 Runtime setup: On first launch the app downloads a pinned `llama.cpp`
 build (`config/llama_runtime.json`), checks its SHA-256, test-runs it and falls back from
-Vulkan to CPU. `forgestudio --setup-runtime` does the same without a window.
+Vulkan to CPU. The Vulkan build is used only with a separate graphics card. `forgestudio --setup-runtime` does the same without a window.
 The window shows the detected hardware.
 `forgestudio --scan` prints it and saves `~/.local/share/forgestudio/hardware_baseline.json`.
 
@@ -40,6 +39,10 @@ Build on the base release, so the package also installs on newer ones.
     cmake --build build --parallel
     ctest --test-dir build --output-on-failure
     (cd build && cpack -G DEB)
+
+## Release
+Push a tag `v<version>` matching `CMakeLists.txt`. CI builds, runs the install checks and
+publishes the `.deb` with its SHA-256 as a pre-release.
 
 ## Install and run
     sudo apt install ./build/forgestudio_*.deb

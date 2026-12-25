@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.8.0 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,7 +44,7 @@ add_executable(forgestudio
 )
 qt_add_resources(forgestudio "config"
     PREFIX "/"
-    FILES config/llama_runtime.json config/models.json
+    FILES config/llama_runtime.json config/models.json HELP.md
 )
 target_link_libraries(forgestudio PRIVATE forgestudio_ui)
 target_compile_definitions(forgestudio PRIVATE FORGESTUDIO_VERSION="${PROJECT_VERSION}")
@@ -96,7 +96,9 @@ install(TARGETS forgestudio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(UNIX AND NOT APPLE)
     install(FILES packaging/linux/forgestudio.desktop
             DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-    install(FILES LICENSE README.md
+    install(FILES packaging/linux/forgestudio.svg
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+    install(FILES LICENSE README.md HELP.md
             DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/forgestudio)
     include(packaging/linux/CPackLinux.cmake)
 endif()

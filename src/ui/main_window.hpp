@@ -40,6 +40,7 @@ private:
     void startModel();
     void restartModel();
     void showModels();
+    void showHelp();
     void showDownloads();
 
     HardwareProfile hardware_;

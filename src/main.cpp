@@ -175,7 +175,7 @@ int main(int argc, char* argv[]) {
         machine.diskFreeBytes = forgestudio::modelDiskBytes(hardware, dataDir);
         const auto fits = forgestudio::fitModels(
             models, machine,
-            variant.isEmpty() ? !hardware.gpus.isEmpty() : variant == QStringLiteral("vulkan"));
+            variant.isEmpty() || variant == QStringLiteral("vulkan"));
         if (options.listModels) {
             for (const auto& option : fits) {
                 out << option.model.id << "  " << option.model.name << "  about "

@@ -6,6 +6,7 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTextBrowser>
 #include <QTest>
 #include <QTimer>
 
@@ -159,6 +160,10 @@ private slots:
             const auto dialogs = window.findChildren<ModelsDialog*>();
             return dialogs.isEmpty() ? nullptr : dialogs.last();
         };
+        button(&window, "Help")->click();
+        auto* help = window.findChild<QTextBrowser*>("help");
+        QVERIFY(help != nullptr);
+        help->window()->close();
         answerFrom("one");
         const QString shot = qEnvironmentVariable("FORGESTUDIO_SHOTS");
         if (!shot.isEmpty()) {

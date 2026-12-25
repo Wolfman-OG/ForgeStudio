@@ -33,7 +33,7 @@ ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
     folder_->setTextFormat(Qt::PlainText);
     choose_ = new QPushButton(QStringLiteral("Choose folder…"), this);
     clear_ = new QPushButton(QStringLiteral("New conversation"), this);
-    transcript_ = readOnlyText("transcript", QStringLiteral("The conversation appears here."), this);
+    transcript_ = readOnlyText("transcript", QStringLiteral("To begin, choose a project folder with “Choose folder…”."), this);
     toolLog_ = readOnlyText("toolLog", QStringLiteral("File actions appear here."), this);
     review_ = new ReviewPanel(this);
     review_->setObjectName(QStringLiteral("review"));
@@ -115,6 +115,7 @@ bool ChatPanel::setWorkspace(const QString& path, QString* error) {
     }
     workspace_ = std::move(workspace);
     folder_->setText(QStringLiteral("Folder: %1").arg(visible(workspace_->root())));
+    transcript_->setPlaceholderText(QStringLiteral("Ask for something in the box below."));
     transcript_->clear();
     toolLog_->clear();
     createAgent();
