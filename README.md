@@ -41,8 +41,8 @@ Build on the base release, so the package also installs on newer ones.
     (cd build && cpack -G DEB)
 
 ## Release
-Push a tag `v<version>` matching `CMakeLists.txt`. CI builds, runs the install checks and
-publishes the `.deb` with its SHA-256 as a pre-release.
+Create a tag `v<version>` matching `CMakeLists.txt` (the GitHub releases page can do it). CI builds,
+runs the install checks and attaches the `.deb` and its SHA-256 to a pre-release.
 
 ## Install and run
     sudo apt install ./build/forgestudio_*.deb

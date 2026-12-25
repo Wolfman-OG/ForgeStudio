@@ -101,10 +101,14 @@ jobs:
       - name: Publish the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           test -f "forgestudio_${version}_amd64.deb"  # the tag must match the built version
           sha256sum forgestudio_*.deb > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" forgestudio_*.deb SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --prerelease --title "ForgeStudio $version" \
-            --notes "Pre-release: not yet run with a real model on real hardware. Install with: sudo apt install ./forgestudio_${version}_amd64.deb"
+          # The release may already exist, if the tag was created on the GitHub releases page.
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --prerelease --title "ForgeStudio $version" \
+              --notes "Pre-release: not yet run with a real model on real hardware. Install with: sudo apt install ./forgestudio_${version}_amd64.deb"
+          fi
+          gh release upload "$GITHUB_REF_NAME" forgestudio_*.deb SHA256SUMS --clobber
