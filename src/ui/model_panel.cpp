@@ -79,6 +79,7 @@ void ModelPanel::setOptions(const QList<ModelOption>& options) {
         group_->addButton(button, i);
         choices_->addWidget(button);
     }
+    button_->setText(QStringLiteral("Download"));
     button_->setVisible(!options_.isEmpty());
     status_->setText(options_.isEmpty()
                          ? QStringLiteral("None of the listed models fits this computer. "

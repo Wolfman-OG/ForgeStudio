@@ -45,6 +45,13 @@ quint64 modelDiskBytes(const HardwareProfile& hardware, const QString& dataDir);
 // Id of the model recorded in the manifest, if its file is still there.
 QString installedModel(const QString& dataDir);
 
+// A downloaded file is only given its final name after its checksum has passed.
+bool isDownloaded(const QString& dataDir, const ModelInfo& model);
+// Records an already downloaded model as the one to run.
+bool selectModel(const QString& dataDir, const ModelInfo& model);
+// Removes the model's files, and forgets it if it was the one to run.
+bool deleteModel(const QString& dataDir, const ModelInfo& model);
+
 class ModelInstaller : public QObject {
     Q_OBJECT
 public:

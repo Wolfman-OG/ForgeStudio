@@ -19,6 +19,7 @@ class ModelPanel : public QWidget {
 public:
     explicit ModelPanel(ModelInstaller* installer, QWidget* parent = nullptr);
     void setOptions(const QList<ModelOption>& options);
+    bool busy() const { return busy_; }
 
 signals:
     void modelReady();

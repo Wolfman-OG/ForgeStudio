@@ -1,0 +1,242 @@
+#include <QDir>
+#include <QLabel>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+
+#include "core/diff.hpp"
+#include "core/manifest.hpp"
+#include "core/models.hpp"
+#include "core/runtime.hpp"
+#include "core/server.hpp"
+#include "fake_model.hpp"
+#include "ui/chat_panel.hpp"
+#include "ui/main_window.hpp"
+#include "ui/models_dialog.hpp"
+
+using namespace forgestudio;
+
+class UiTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir dir_;
+
+    QByteArray file() {
+        QFile f(dir_.filePath("a.txt"));
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+    }
+    static QByteArray change() {
+        return call("patch_file",
+                    "{\"path\":\"a.txt\",\"old_text\":\"red\",\"new_text\":\"blue\"}");
+    }
+    // Connects a panel to the fake model, sends a request and waits for the review.
+    void ask(ChatPanel& panel, FakeModel& model) {
+        QString error;
+        QVERIFY2(panel.setWorkspace(dir_.path(), &error), qPrintable(error));
+        panel.connectModel(model.url(), "key");
+        panel.resize(1000, 600);
+        panel.show();
+        panel.findChild<QPlainTextEdit*>("input")->setPlainText("Make it blue");
+        panel.findChild<QPushButton*>("send")->click();
+        QVERIFY(panel.busy());
+        QTRY_VERIFY(panel.findChild<QWidget*>("review")->isVisible());
+        QCOMPARE(file(), QByteArray("colour = red\n"));  // nothing before the answer
+    }
+
+private slots:
+    void init() {
+        QFile f(dir_.filePath("a.txt"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("colour = red\n");
+    }
+
+    void approveWritesAndRejectDoesNot() {
+        for (const bool approve : {true, false}) {
+            init();
+            FakeModel model;
+            model.replies = {change(), say("All done.")};
+            ChatPanel panel;
+            ask(panel, model);
+            const QString diff = panel.findChild<QPlainTextEdit*>("diff")->toPlainText();
+            QVERIFY(diff.contains("- colour = red"));
+            QVERIFY(diff.contains("+ colour = blue"));
+            const QString shot = qEnvironmentVariable("FORGESTUDIO_SHOTS");
+            if (!shot.isEmpty() && approve) {
+                panel.grab().save(shot + "/review.png");
+            }
+            panel.findChild<QPushButton*>(approve ? "approve" : "reject")->click();
+            QTRY_VERIFY(!panel.busy());
+            QCOMPARE(file(), approve ? QByteArray("colour = blue\n")
+                                     : QByteArray("colour = red\n"));
+            QVERIFY(panel.findChild<QPlainTextEdit*>("transcript")
+                        ->toPlainText()
+                        .contains("All done."));
+            if (!shot.isEmpty() && approve) {
+                panel.grab().save(shot + "/chat.png");
+            }
+        }
+    }
+
+    void stopOrLostModelDuringReviewChangesNothing() {
+        for (const bool lost : {false, true}) {
+            FakeModel model;
+            model.replies = {change(), say("x")};
+            ChatPanel panel;
+            ask(panel, model);
+            if (lost) {
+                panel.disconnectModel();
+            } else {
+                panel.findChild<QPushButton*>("send")->click();  // reads "Stop"
+            }
+            QVERIFY(!panel.busy());
+            QVERIFY(!panel.findChild<QWidget*>("review")->isVisible());
+            QTest::qWait(50);
+            QCOMPARE(file(), QByteArray("colour = red\n"));
+        }
+    }
+
+    // Setup, chat, switching and deleting in the real window, with a stand-in llama-server.
+    void windowRunsSwitchesAndDeletes() {
+        QTemporaryDir data;
+        const QString bin = data.filePath("llama.cpp/test-cpu");
+        QVERIFY(QDir().mkpath(bin));
+        QVERIFY(QDir().mkpath(data.filePath("models")));
+        QVERIFY(QFile::copy(SOURCE_DIR "/tests/fake_llama_server.py", bin + "/llama-server"));
+        QVERIFY(QFile::setPermissions(bin + "/llama-server",
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QList<ModelInfo> models;
+        for (const QString name : {"one", "two"}) {
+            ModelInfo m;
+            m.id = m.name = name;
+            m.file = name + ".gguf";
+            m.approxBytes = 1000;
+            QFile f(data.filePath("models/" + m.file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(name.toUtf8());  // the stand-in repeats this in its answers
+            models << m;
+        }
+        QVERIFY(selectModel(data.path(), models[0]));
+
+        HardwareProfile hardware;
+        hardware.arch = "x86_64";
+        hardware.ramTotalBytes = 16ULL << 30;
+        hardware.diskFreeBytes = 100ULL << 30;
+        RuntimeSpec spec;
+        spec.tag = "test";
+        RuntimeInstaller runtime(spec, data.path());
+        ModelInstaller installer(data.path());
+        ServerSupervisor server;
+        MainWindow window(dir_.path(), hardware);
+        window.show();
+        window.setModels(models, &installer, data.path());
+        window.setServer(&server);
+        window.setUpRuntime(&runtime);
+
+        auto* input = window.findChild<QPlainTextEdit*>("input");
+        auto* send = window.findChild<QPushButton*>("send");
+        auto* transcript = window.findChild<QPlainTextEdit*>("transcript");
+        const auto answerFrom = [&](const QString& name) {
+            QTRY_COMPARE_WITH_TIMEOUT(server.state(), ServerSupervisor::State::Ready, 15000);
+            input->setPlainText("hi");
+            QVERIFY(send->isEnabled());
+            send->click();
+            QTRY_VERIFY(transcript->toPlainText().contains("hello from " + name));
+        };
+        const auto button = [](QWidget* parent, const QString& text) -> QPushButton* {
+            for (auto* b : parent->findChildren<QPushButton*>()) {
+                if (b->text() == text) {
+                    return b;
+                }
+            }
+            return nullptr;
+        };
+        const auto openModels = [&]() -> ModelsDialog* {
+            button(&window, QString::fromUtf8("Models\u2026"))->click();
+            const auto dialogs = window.findChildren<ModelsDialog*>();
+            return dialogs.isEmpty() ? nullptr : dialogs.last();
+        };
+        answerFrom("one");
+        const QString shot = qEnvironmentVariable("FORGESTUDIO_SHOTS");
+        if (!shot.isEmpty()) {
+            window.grab().save(shot + "/window.png");
+        }
+
+        ModelsDialog* dialog = openModels();
+        dialog->findChild<QListWidget*>()->setCurrentRow(1);
+        QSignalSpy stopped(&server, &ServerSupervisor::stopped);
+        button(dialog, "Use")->click();
+        QCOMPARE(installedModel(data.path()), QString("two"));
+        QTRY_COMPARE(stopped.size(), 1);  // the old model is stopped before the new one starts
+        answerFrom("two");
+
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        dialog = openModels();
+        dialog->findChild<QListWidget*>()->setCurrentRow(1);
+        QTimer::singleShot(100, &window, [] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (box != nullptr) {
+                box->button(QMessageBox::Yes)->click();
+            }
+        });
+        button(dialog, "Delete")->click();
+        QVERIFY(!isDownloaded(data.path(), models[1]));
+        QTRY_COMPARE(server.state(), ServerSupervisor::State::Stopped);
+        QCOMPARE(installedModel(data.path()), QString());
+        QVERIFY(button(&window, "Download")->isVisibleTo(&window));
+        dialog->close();
+    }
+
+    void refusesHomeAndItsParents() {
+        ChatPanel panel;
+        QString error;
+        QVERIFY(!panel.setWorkspace(QDir::homePath(), &error));
+        QVERIFY(!panel.setWorkspace("/", &error));
+        QVERIFY(!panel.setWorkspace(dir_.filePath("missing"), &error));
+    }
+
+    void diffShowsHiddenCharactersAndCollapses() {
+        const QString shown = diffText("a\n", QStringLiteral("a\u202Eb\r\n"));
+        QVERIFY(shown.contains("<U+202E>"));
+        QVERIFY(shown.contains("<U+000D>"));
+        QStringList lines;
+        for (int i = 0; i < 40; ++i) {
+            lines << QString::number(i);
+        }
+        const QString before = lines.join('\n');
+        lines[20] = "changed";
+        const QString text = diffText(before, lines.join('\n'));
+        QVERIFY(text.contains("@@ 17 unchanged lines @@"));
+        QVERIFY(text.contains("- 20\n+ changed"));
+        QVERIFY(diffText("a\n", "a").contains("removes the newline"));
+    }
+
+    void switchesAndDeletesModels() {
+        QTemporaryDir data;
+        ModelInfo one;
+        one.id = "one";
+        one.file = "one.gguf";
+        ModelInfo two;
+        two.id = "two";
+        two.file = "two.gguf";
+        QVERIFY(!selectModel(data.path(), one));  // not downloaded
+        QDir(data.path()).mkpath("models");
+        for (const auto& m : {one, two}) {
+            QFile f(data.filePath("models/" + m.file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        QVERIFY(selectModel(data.path(), one));
+        QCOMPARE(installedModel(data.path()), QString("one"));
+        QVERIFY(deleteModel(data.path(), two));
+        QCOMPARE(installedModel(data.path()), QString("one"));
+        QVERIFY(deleteModel(data.path(), one));
+        QCOMPARE(installedModel(data.path()), QString());
+        QVERIFY(!isDownloaded(data.path(), one));
+    }
+};
+
+QTEST_MAIN(UiTest)
+#include "test_ui.moc"

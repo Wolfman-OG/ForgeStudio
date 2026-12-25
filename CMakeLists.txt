@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.7.0 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +14,7 @@ add_library(forgestudio_core STATIC
     src/core/agent.cpp
     src/core/app_options.cpp
     src/core/chat_stream.cpp
+    src/core/diff.cpp
     src/core/tools.cpp
     src/core/downloader.cpp
     src/core/manifest.cpp
@@ -27,22 +28,30 @@ add_library(forgestudio_core STATIC
 target_include_directories(forgestudio_core PUBLIC src)
 target_link_libraries(forgestudio_core PUBLIC Qt6::Core Qt6::Network Vulkan::Vulkan)
 
+add_library(forgestudio_ui STATIC
+    src/ui/chat_panel.cpp
+    src/ui/main_window.cpp
+    src/ui/model_panel.cpp
+    src/ui/models_dialog.cpp
+    src/ui/review_panel.cpp
+    src/ui/server_panel.cpp
+)
+target_link_libraries(forgestudio_ui PUBLIC forgestudio_core Qt6::Widgets)
+
 add_executable(forgestudio
     src/main.cpp
     src/ask.cpp
-    src/ui/main_window.cpp
-    src/ui/model_panel.cpp
-    src/ui/server_panel.cpp
 )
 qt_add_resources(forgestudio "config"
     PREFIX "/"
     FILES config/llama_runtime.json config/models.json
 )
-target_link_libraries(forgestudio PRIVATE forgestudio_core Qt6::Widgets)
+target_link_libraries(forgestudio PRIVATE forgestudio_ui)
 target_compile_definitions(forgestudio PRIVATE FORGESTUDIO_VERSION="${PROJECT_VERSION}")
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(forgestudio_core PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(forgestudio_ui PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(forgestudio PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
@@ -74,6 +83,12 @@ if(BUILD_TESTING)
     add_executable(test_agent tests/test_agent.cpp)
     target_link_libraries(test_agent PRIVATE forgestudio_core Qt6::Test)
     add_test(NAME agent COMMAND test_agent)
+
+    add_executable(test_ui tests/test_ui.cpp)
+    target_link_libraries(test_ui PRIVATE forgestudio_ui Qt6::Test)
+    target_compile_definitions(test_ui PRIVATE SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    add_test(NAME ui COMMAND test_ui)
+    set_tests_properties(ui PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endif()
 
 install(TARGETS forgestudio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

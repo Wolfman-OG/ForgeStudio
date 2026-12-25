@@ -2,9 +2,12 @@
 
 Local AI coding workspace built on `llama.cpp`, written in C++20 with Qt 6.
 
-Current state: Stage 7 (chat and tool loop, command line only). Try it with
-`forgestudio --workspace <dir> --ask "What is in this folder?"`. Files are changed only with
-`--allow-writes`.
+Current state: Stage 8 (chat window). Choose a project folder, ask for something, and review
+the diff of any change before approving it. Your home folder itself cannot be chosen.
+**Models…** switches, downloads or deletes models.
+
+From a terminal: `forgestudio --workspace <dir> --ask "What is in this folder?"`. Files are
+changed only with `--allow-writes`, without asking.
 
 File tools: Read, write, patch, list and
 search are confined to the workspace folder by `openat2(RESOLVE_BENEATH)`; they need

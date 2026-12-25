@@ -2,7 +2,7 @@
 
 #include <QLabel>
 #include <QPushButton>
-#include <QVBoxLayout>
+#include <QHBoxLayout>
 
 namespace forgestudio {
 
@@ -11,13 +11,11 @@ ServerPanel::ServerPanel(ServerSupervisor* server, QString dataDir, QWidget* par
     status_ = new QLabel(this);
     status_->setTextFormat(Qt::PlainText);
     status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    status_->setAlignment(Qt::AlignCenter);
     status_->setWordWrap(true);
-    status_->setMinimumWidth(560);
     button_ = new QPushButton(QStringLiteral("Start model"), this);
-    auto* layout = new QVBoxLayout(this);
-    layout->addWidget(status_);
-    layout->addWidget(button_, 0, Qt::AlignCenter);
+    auto* layout = new QHBoxLayout(this);
+    layout->addWidget(status_, 1);
+    layout->addWidget(button_);
 
     connect(button_, &QPushButton::clicked, this, [this] {
         if (server_->state() == ServerSupervisor::State::Stopped) {

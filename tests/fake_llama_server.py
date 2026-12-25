@@ -7,6 +7,8 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 args = sys.argv[1:]
+if "--version" in args:
+    sys.exit(0)
 model = args[args.index("-m") + 1]
 port = int(args[args.index("--port") + 1])
 mode = open(model).read().strip()
@@ -26,9 +28,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         ok = self.headers.get("Authorization") == "Bearer " + os.environ["LLAMA_API_KEY"]
         body = json.dumps({"choices": [{"message": {"content": "ready"}}]}).encode()
+        if request.get("stream"):
+            chunk = {"choices": [{"delta": {"content": "hello from " + mode}, "finish_reason": "stop"}]}
+            body = ("data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n").encode()
         self.send_response(200 if ok else 401)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

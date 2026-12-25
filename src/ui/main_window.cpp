@@ -1,13 +1,19 @@
 #include "ui/main_window.hpp"
 
+#include "core/server.hpp"
+#include "ui/chat_panel.hpp"
 #include "ui/model_panel.hpp"
+#include "ui/models_dialog.hpp"
 #include "ui/server_panel.hpp"
+
+#include <QHBoxLayout>
 
 #include <QLabel>
 #include <QLocale>
+#include <QMetaObject>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QStatusBar>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 namespace forgestudio {
@@ -41,7 +47,7 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
                        QWidget* parent)
     : QMainWindow(parent), hardware_(hardware) {
     setWindowTitle(QStringLiteral("ForgeStudio"));
-    resize(960, 640);
+    resize(1100, 720);
 
     auto* info = new QLabel(summary(hardware), this);
     info->setTextFormat(Qt::PlainText);
@@ -57,20 +63,50 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     button_ = new QPushButton(this);
     button_->hide();
 
-    auto* central = new QWidget(this);
-    auto* layout = new QVBoxLayout(central);
+    setupPage_ = new QWidget(this);
+    auto* layout = new QVBoxLayout(setupPage_);
     layout->addStretch();
     layout->addWidget(info);
     layout->addWidget(runtimeStatus_);
     layout->addWidget(progress_);
     layout->addWidget(button_, 0, Qt::AlignCenter);
+    backButton_ = new QPushButton(QStringLiteral("Back to chat"), this);
+    backButton_->hide();
+    layout->addWidget(backButton_, 0, Qt::AlignCenter);
     layout->addStretch();
     layout_ = layout;
+
+    chat_ = new ChatPanel(this);
+    pages_ = new QStackedWidget(this);
+    pages_->addWidget(setupPage_);
+    pages_->addWidget(chat_);
+    modelsButton_ = new QPushButton(QStringLiteral("Models…"), this);
+    modelsButton_->hide();
+    header_ = new QHBoxLayout;
+    header_->addStretch();
+    header_->addWidget(modelsButton_);
+
+    auto* central = new QWidget(this);
+    auto* outer = new QVBoxLayout(central);
+    outer->addLayout(header_);
+    outer->addWidget(pages_, 1);
     setCentralWidget(central);
 
-    statusBar()->showMessage(workspace.isEmpty()
-                                 ? QStringLiteral("No workspace selected")
-                                 : QStringLiteral("Workspace: %1").arg(workspace));
+    connect(modelsButton_, &QPushButton::clicked, this, &MainWindow::showModels);
+    connect(backButton_, &QPushButton::clicked, this,
+            [this] { pages_->setCurrentWidget(chat_); });
+    connect(chat_, &ChatPanel::busyChanged, this, [this](bool busy) {
+        modelsButton_->setEnabled(!busy);
+        if (!busy && switchWhenIdle_) {
+            switchWhenIdle_ = false;
+            QMetaObject::invokeMethod(this, &MainWindow::restartModel, Qt::QueuedConnection);
+        }
+    });
+
+    QString error;
+    if (!workspace.isEmpty() && !chat_->setWorkspace(workspace, &error)) {
+        runtimeStatus_->setText(error);
+    }
 }
 
 void MainWindow::setUpRuntime(RuntimeInstaller* installer) {
@@ -97,7 +133,8 @@ void MainWindow::setUpRuntime(RuntimeInstaller* installer) {
                     ok ? QStringLiteral("llama.cpp is ready (%1 build)").arg(installer->variant())
                        : error);
                 if (ok) {
-                    offerModels(installer->variant() == QStringLiteral("vulkan"));
+                    vulkan_ = installer->variant() == QStringLiteral("vulkan");
+                    offerModels();
                 }
             });
     connect(button_, &QPushButton::clicked, this, [this, installer, begin] {
@@ -119,10 +156,11 @@ void MainWindow::setModels(const QList<ModelInfo>& models, ModelInstaller* insta
     layout_->insertWidget(layout_->count() - 1, modelPanel_, 0, Qt::AlignHCenter);
 }
 
-void MainWindow::offerModels(bool vulkan) {
+void MainWindow::offerModels() {
     if (modelPanel_ == nullptr) {
         return;
     }
+    modelsButton_->show();
     const QString installed = installedModel(dataDir_);
     for (const ModelInfo& model : models_) {
         if (model.id == installed) {
@@ -132,26 +170,86 @@ void MainWindow::offerModels(bool vulkan) {
             return;
         }
     }
+    showDownloads();
+    backButton_->hide();  // there is no model to chat with yet
+}
+
+void MainWindow::showDownloads() {
     HardwareProfile hardware = hardware_;
     hardware.diskFreeBytes = modelDiskBytes(hardware_, dataDir_);
-    modelPanel_->setOptions(fitModels(models_, hardware, vulkan));
+    if (!modelPanel_->busy()) {
+        modelPanel_->setOptions(fitModels(models_, hardware, vulkan_));
+    }
     modelPanel_->show();
+    backButton_->show();
+    pages_->setCurrentWidget(setupPage_);
 }
 
 void MainWindow::setServer(ServerSupervisor* server) {
+    server_ = server;
     serverPanel_ = new ServerPanel(server, dataDir_, this);
     serverPanel_->hide();
-    layout_->insertWidget(layout_->count() - 1, serverPanel_, 0, Qt::AlignHCenter);
+    header_->insertWidget(0, serverPanel_, 1);
+    connect(server, &ServerSupervisor::ready, this,
+            [this] { chat_->connectModel(server_->baseUrl(), server_->apiKey()); });
+    connect(server, &ServerSupervisor::stopped, this, [this] {
+        chat_->disconnectModel();
+        if (restart_) {
+            restart_ = false;
+            QMetaObject::invokeMethod(this, &MainWindow::startModel, Qt::QueuedConnection);
+        }
+    });
     if (modelPanel_ != nullptr) {
-        connect(modelPanel_, &ModelPanel::modelReady, this, &MainWindow::startModel);
+        connect(modelPanel_, &ModelPanel::modelReady, this, [this] {
+            if (chat_->busy()) {
+                switchWhenIdle_ = true;  // do not cut the answer off
+            } else {
+                restartModel();
+            }
+        });
     }
 }
 
 void MainWindow::startModel() {
     if (serverPanel_ != nullptr) {
+        pages_->setCurrentWidget(chat_);
         serverPanel_->show();
         serverPanel_->startServer();
     }
+}
+
+void MainWindow::restartModel() {
+    if (server_ == nullptr || server_->state() == ServerSupervisor::State::Stopped) {
+        startModel();
+        return;
+    }
+    pages_->setCurrentWidget(chat_);
+    restart_ = true;
+    server_->stop();
+}
+
+void MainWindow::showModels() {
+    auto* dialog = new ModelsDialog(models_, dataDir_, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &ModelsDialog::downloadRequested, this, &MainWindow::showDownloads);
+    connect(dialog, &ModelsDialog::useRequested, this, [this](const ModelInfo& model) {
+        if (selectModel(dataDir_, model)) {
+            restartModel();
+        }
+    });
+    connect(dialog, &ModelsDialog::deleteRequested, this, [this](const ModelInfo& model) {
+        const bool current = installedModel(dataDir_) == model.id;
+        if (current && server_ != nullptr) {
+            restart_ = false;
+            server_->stop();
+        }
+        deleteModel(dataDir_, model);
+        if (current) {
+            showDownloads();
+            backButton_->hide();
+        }
+    });
+    dialog->open();
 }
 
 }  // namespace forgestudio

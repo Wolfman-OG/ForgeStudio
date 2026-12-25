@@ -125,6 +125,29 @@ QString installedModel(const QString& dataDir) {
                                                                  : QString();
 }
 
+bool isDownloaded(const QString& dataDir, const ModelInfo& model) {
+    return QFileInfo(dataDir + "/models/" + model.file).isFile();
+}
+
+bool selectModel(const QString& dataDir, const ModelInfo& model) {
+    return isDownloaded(dataDir, model) &&
+           updateManifest(dataDir + "/runtime_manifest.json",
+                          {{"model_id", model.id},
+                           {"model_path", dataDir + "/models/" + model.file},
+                           {"model_sha256", model.sha256}});
+}
+
+bool deleteModel(const QString& dataDir, const ModelInfo& model) {
+    const QString path = dataDir + "/models/" + model.file;
+    const bool current = installedModel(dataDir) == model.id;
+    QFile::remove(path + ".part");
+    if (QFileInfo::exists(path) && !QFile::remove(path)) {
+        return false;
+    }
+    return !current || updateManifest(dataDir + "/runtime_manifest.json",
+                                      {{"model_id", ""}, {"model_path", ""}, {"model_sha256", ""}});
+}
+
 ModelInstaller::ModelInstaller(QString dataDir, QObject* parent)
     : QObject(parent), dataDir_(std::move(dataDir)), downloader_(this) {
     connect(&downloader_, &Downloader::progress, this, &ModelInstaller::progress);

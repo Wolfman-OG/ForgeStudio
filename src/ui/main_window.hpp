@@ -7,13 +7,16 @@
 #include "core/models.hpp"
 #include "core/runtime.hpp"
 
+class QHBoxLayout;
 class QLabel;
 class QProgressBar;
 class QPushButton;
+class QStackedWidget;
 class QVBoxLayout;
 
 namespace forgestudio {
 
+class ChatPanel;
 class ModelPanel;
 class ServerPanel;
 class ServerSupervisor;
@@ -33,8 +36,11 @@ public:
     void setServer(ServerSupervisor* server);
 
 private:
-    void offerModels(bool vulkan);
+    void offerModels();
     void startModel();
+    void restartModel();
+    void showModels();
+    void showDownloads();
 
     HardwareProfile hardware_;
     QLabel* runtimeStatus_ = nullptr;
@@ -44,6 +50,16 @@ private:
     QVBoxLayout* layout_ = nullptr;
     ModelPanel* modelPanel_ = nullptr;
     ServerPanel* serverPanel_ = nullptr;
+    ServerSupervisor* server_ = nullptr;
+    ChatPanel* chat_ = nullptr;
+    QStackedWidget* pages_ = nullptr;
+    QWidget* setupPage_ = nullptr;
+    QHBoxLayout* header_ = nullptr;
+    QPushButton* modelsButton_ = nullptr;
+    QPushButton* backButton_ = nullptr;
+    bool vulkan_ = false;
+    bool restart_ = false;  // start again once the server has stopped
+    bool switchWhenIdle_ = false;  // a new model arrived during an answer
     QList<ModelInfo> models_;
     QString dataDir_;
 };
