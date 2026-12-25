@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <memory>
 
+#include "ask.hpp"
 #include "core/app_options.hpp"
 #include "core/hardware.hpp"
 #include "core/manifest.hpp"
@@ -109,7 +110,8 @@ int main(int argc, char* argv[]) {
     // The command-line modes must work without a display.
     std::unique_ptr<QCoreApplication> app;
     const bool headless = options.scan || options.setupRuntime || options.listModels ||
-                          !options.downloadModel.isEmpty() || options.checkServer;
+                          !options.downloadModel.isEmpty() || options.checkServer ||
+                          !options.ask.isEmpty();
     if (headless) {
         app = std::make_unique<QCoreApplication>(argc, argv);
     } else {
@@ -137,6 +139,9 @@ int main(int argc, char* argv[]) {
         return saved ? 0 : 1;
     }
 
+    if (!options.ask.isEmpty()) {
+        return forgestudio::runAsk(dataDir, options.workspace, options.ask, options.allowWrites);
+    }
     if (options.checkServer) {
         return checkServer(dataDir);
     }

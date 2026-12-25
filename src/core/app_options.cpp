@@ -19,6 +19,10 @@ void configure(QCommandLineParser& parser) {
                       QStringLiteral("Download one of the listed models."), QStringLiteral("id")});
     parser.addOption({QStringLiteral("check-server"),
                       QStringLiteral("Load the model, ask it one question and stop.")});
+    parser.addOption({QStringLiteral("ask"), QStringLiteral("Run one request in the workspace."),
+                      QStringLiteral("prompt")});
+    parser.addOption({QStringLiteral("allow-writes"),
+                      QStringLiteral("Let --ask change files.")});
     parser.addOption({QStringLiteral("scan"),
                       QStringLiteral("Scan the hardware, save and print the result.")});
 }
@@ -42,6 +46,12 @@ AppOptions parseOptions(const QStringList& arguments) {
     options.setupRuntime = parser.isSet(QStringLiteral("setup-runtime"));
     options.listModels = parser.isSet(QStringLiteral("list-models"));
     options.checkServer = parser.isSet(QStringLiteral("check-server"));
+    options.ask = parser.value(QStringLiteral("ask"));
+    options.allowWrites = parser.isSet(QStringLiteral("allow-writes"));
+    if (parser.isSet(QStringLiteral("ask")) && options.ask.isEmpty()) {
+        options.error = QStringLiteral("--ask needs a prompt");
+        return options;
+    }
     options.downloadModel = parser.value(QStringLiteral("download-model"));
     if (parser.isSet(QStringLiteral("download-model")) && options.downloadModel.isEmpty()) {
         options.error = QStringLiteral("--download-model needs a model id");
@@ -75,6 +85,8 @@ QString helpText() {
         "  --list-models      List the models that fit this computer.\n"
         "  --download-model <id>  Download one of the listed models.\n"
         "  --check-server     Load the model, ask it one question and stop.\n"
+        "  --ask <prompt>     Run one request in the workspace.\n"
+        "  --allow-writes     Let --ask change files.\n"
         "  -h, --help         Show this help.\n"
         "  -v, --version      Show the version.\n");
 }

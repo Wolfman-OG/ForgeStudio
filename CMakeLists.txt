@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.6.0 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,7 +11,10 @@ set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 
 add_library(forgestudio_core STATIC
+    src/core/agent.cpp
     src/core/app_options.cpp
+    src/core/chat_stream.cpp
+    src/core/tools.cpp
     src/core/downloader.cpp
     src/core/manifest.cpp
     src/core/models.cpp
@@ -26,6 +29,7 @@ target_link_libraries(forgestudio_core PUBLIC Qt6::Core Qt6::Network Vulkan::Vul
 
 add_executable(forgestudio
     src/main.cpp
+    src/ask.cpp
     src/ui/main_window.cpp
     src/ui/model_panel.cpp
     src/ui/server_panel.cpp
@@ -66,6 +70,10 @@ if(BUILD_TESTING)
     add_executable(test_workspace tests/test_workspace.cpp)
     target_link_libraries(test_workspace PRIVATE forgestudio_core Qt6::Test)
     add_test(NAME workspace COMMAND test_workspace)
+
+    add_executable(test_agent tests/test_agent.cpp)
+    target_link_libraries(test_agent PRIVATE forgestudio_core Qt6::Test)
+    add_test(NAME agent COMMAND test_agent)
 endif()
 
 install(TARGETS forgestudio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

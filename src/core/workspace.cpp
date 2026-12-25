@@ -281,6 +281,33 @@ bool Workspace::read(const QString& path, QString* content, QString* error) cons
     return readText(file.get(), content, &why) || fail(error, path, why);
 }
 
+bool Workspace::current(const QString& path, QString* content, bool* exists,
+                        QString* error) const {
+    content->clear();
+    *exists = false;
+    QStringList parts;
+    if (!relative(path, &parts, error)) {
+        return false;
+    }
+    if (parts.isEmpty()) {
+        return fail(error, path, QStringLiteral("not a file name"));
+    }
+    const Fd parent(openParent(parts, false));
+    if (parent.get() < 0) {
+        return errno == ENOENT || fail(error, path, reason(errno));  // folder not there yet
+    }
+    struct stat info{};
+    if (::fstatat(parent.get(), QFile::encodeName(parts.last()).constData(), &info,
+                  AT_SYMLINK_NOFOLLOW) != 0) {
+        return errno == ENOENT || fail(error, path, reason(errno));
+    }
+    if (!S_ISREG(info.st_mode)) {
+        return fail(error, path, QStringLiteral("not a regular file"));
+    }
+    *exists = true;
+    return read(path, content, error);
+}
+
 bool Workspace::write(const QString& path, const QString& content, QString* error) {
     QStringList parts;
     if (!relative(path, &parts, error)) {

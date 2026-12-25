@@ -14,6 +14,8 @@ struct AppOptions {
     bool setupRuntime = false;
     bool listModels = false;
     bool checkServer = false;
+    QString ask;  // prompt for one request
+    bool allowWrites = false;
     QString downloadModel;  // model id
 };
 

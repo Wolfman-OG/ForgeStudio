@@ -30,6 +30,8 @@ public:
 
     bool read(const QString& path, QString* content, QString* error) const;
     bool write(const QString& path, const QString& content, QString* error);
+    // Checks that write() would be allowed and returns the current content. Changes nothing.
+    bool current(const QString& path, QString* content, bool* exists, QString* error) const;
     // Replaces `oldText`, which must occur exactly once.
     bool patch(const QString& path, const QString& oldText, const QString& newText, QString* error);
     // Folders end in "/", symbolic links in "@".
