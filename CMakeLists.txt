@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.4.0 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +15,7 @@ add_library(forgestudio_core STATIC
     src/core/downloader.cpp
     src/core/manifest.cpp
     src/core/models.cpp
+    src/core/server.cpp
     src/core/runtime.cpp
     src/core/gpu_vulkan.cpp
     src/core/hardware.cpp
@@ -26,6 +27,7 @@ add_executable(forgestudio
     src/main.cpp
     src/ui/main_window.cpp
     src/ui/model_panel.cpp
+    src/ui/server_panel.cpp
 )
 qt_add_resources(forgestudio "config"
     PREFIX "/"
@@ -54,6 +56,11 @@ if(BUILD_TESTING)
     target_link_libraries(test_runtime PRIVATE forgestudio_core Qt6::Test)
     target_compile_definitions(test_runtime PRIVATE SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     add_test(NAME runtime COMMAND test_runtime)
+
+    add_executable(test_server tests/test_server.cpp)
+    target_link_libraries(test_server PRIVATE forgestudio_core Qt6::Test)
+    target_compile_definitions(test_server PRIVATE SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    add_test(NAME server COMMAND test_server)
 endif()
 
 install(TARGETS forgestudio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

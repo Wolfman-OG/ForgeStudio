@@ -17,6 +17,8 @@ void configure(QCommandLineParser& parser) {
                       QStringLiteral("List the models that fit this computer.")});
     parser.addOption({QStringLiteral("download-model"),
                       QStringLiteral("Download one of the listed models."), QStringLiteral("id")});
+    parser.addOption({QStringLiteral("check-server"),
+                      QStringLiteral("Load the model, ask it one question and stop.")});
     parser.addOption({QStringLiteral("scan"),
                       QStringLiteral("Scan the hardware, save and print the result.")});
 }
@@ -39,6 +41,7 @@ AppOptions parseOptions(const QStringList& arguments) {
     options.scan = parser.isSet(QStringLiteral("scan"));
     options.setupRuntime = parser.isSet(QStringLiteral("setup-runtime"));
     options.listModels = parser.isSet(QStringLiteral("list-models"));
+    options.checkServer = parser.isSet(QStringLiteral("check-server"));
     options.downloadModel = parser.value(QStringLiteral("download-model"));
     if (parser.isSet(QStringLiteral("download-model")) && options.downloadModel.isEmpty()) {
         options.error = QStringLiteral("--download-model needs a model id");
@@ -71,6 +74,7 @@ QString helpText() {
         "  --setup-runtime    Download and test llama.cpp without opening a window.\n"
         "  --list-models      List the models that fit this computer.\n"
         "  --download-model <id>  Download one of the listed models.\n"
+        "  --check-server     Load the model, ask it one question and stop.\n"
         "  -h, --help         Show this help.\n"
         "  -v, --version      Show the version.\n");
 }

@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: apt-get update
-      - run: apt-get install -y cmake g++ make qt6-base-dev libgl1-mesa-dev libvulkan-dev dpkg-dev file
+      - run: apt-get install -y cmake g++ make python3 qt6-base-dev libgl1-mesa-dev libvulkan-dev dpkg-dev file
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure

@@ -53,6 +53,9 @@ ModelPanel::ModelPanel(ModelInstaller* installer, QWidget* parent)
         status_->setText(ok ? QStringLiteral("Model ready") : error);
         button_->setText(QStringLiteral("Try again"));
         button_->setVisible(!ok);
+        if (ok) {
+            emit modelReady();
+        }
     });
 }
 

@@ -1,6 +1,7 @@
 #include "ui/main_window.hpp"
 
 #include "ui/model_panel.hpp"
+#include "ui/server_panel.hpp"
 
 #include <QLabel>
 #include <QLocale>
@@ -127,6 +128,7 @@ void MainWindow::offerModels(bool vulkan) {
         if (model.id == installed) {
             runtimeStatus_->setText(runtimeStatus_->text() +
                                     QStringLiteral("\nModel: %1").arg(model.name));
+            startModel();
             return;
         }
     }
@@ -134,6 +136,22 @@ void MainWindow::offerModels(bool vulkan) {
     hardware.diskFreeBytes = modelDiskBytes(hardware_, dataDir_);
     modelPanel_->setOptions(fitModels(models_, hardware, vulkan));
     modelPanel_->show();
+}
+
+void MainWindow::setServer(ServerSupervisor* server) {
+    serverPanel_ = new ServerPanel(server, dataDir_, this);
+    serverPanel_->hide();
+    layout_->insertWidget(layout_->count() - 1, serverPanel_, 0, Qt::AlignHCenter);
+    if (modelPanel_ != nullptr) {
+        connect(modelPanel_, &ModelPanel::modelReady, this, &MainWindow::startModel);
+    }
+}
+
+void MainWindow::startModel() {
+    if (serverPanel_ != nullptr) {
+        serverPanel_->show();
+        serverPanel_->startServer();
+    }
 }
 
 }  // namespace forgestudio

@@ -2,7 +2,11 @@
 
 Local AI coding workspace built on `llama.cpp`, written in C++20 with Qt 6.
 
-Current state: Stage 4 (model choice). After setting up `llama.cpp` the app offers the listed models that
+Current state: Stage 5 (model server). The app runs `llama-server` on `127.0.0.1:9931` with a random
+API key per run, and stops it on exit. Its log is in
+`~/.local/share/forgestudio/logs/`. `--check-server` loads the model and asks one question.
+
+Model choice: After setting up `llama.cpp` the app offers the listed models that
 fit (`config/models.json`) and downloads the one you choose. `--list-models` and
 `--download-model <id>` do the same without a window. Tool calling has not been verified
 for these models yet; see `tests/model_tool_call.py`.

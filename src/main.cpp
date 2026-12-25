@@ -1,7 +1,12 @@
 #include <QApplication>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
 #include <QNetworkProxyFactory>
+#include <QNetworkReply>
 #include <QStandardPaths>
 #include <QTextStream>
 
@@ -13,7 +18,70 @@
 #include "core/manifest.hpp"
 #include "core/models.hpp"
 #include "core/runtime.hpp"
+#include "core/server.hpp"
 #include "ui/main_window.hpp"
+
+namespace {
+
+// --check-server: load the installed model, ask one question, print the answer and stop.
+int checkServer(const QString& dataDir) {
+    QTextStream out(stdout);
+    QTextStream err(stderr);
+    QString error;
+    const auto config = forgestudio::serverConfig(dataDir, &error);
+    if (!error.isEmpty()) {
+        err << error << '\n';
+        return 1;
+    }
+    forgestudio::ServerSupervisor server;
+    QNetworkAccessManager network;
+    network.setProxy(QNetworkProxy::NoProxy);
+    int result = 1;
+
+    QObject::connect(&server, &forgestudio::ServerSupervisor::stopped, &server,
+                     [&](const QString& reason) {
+                         if (!reason.isEmpty()) {
+                             err << reason << '\n';
+                             err.flush();
+                             result = 1;
+                         }
+                         QCoreApplication::exit(result);
+                     });
+    QObject::connect(&server, &forgestudio::ServerSupervisor::ready, &server, [&] {
+        out << "Model loaded; asking a question...\n";
+        out.flush();
+        QNetworkRequest request(QUrl(server.baseUrl().toString() + "/v1/chat/completions"));
+        request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+        request.setRawHeader("Authorization", "Bearer " + server.apiKey());
+        request.setTransferTimeout(15 * 60 * 1000);
+        const QJsonObject body{
+            {"messages", QJsonArray{QJsonObject{{"role", "user"},
+                                                {"content", "Reply with the word ready."}}}},
+            {"chat_template_kwargs", QJsonObject{{"enable_thinking", false}}},
+            {"max_tokens", 32}};
+        QNetworkReply* reply = network.post(request, QJsonDocument(body).toJson());
+        QObject::connect(reply, &QNetworkReply::finished, &server, [&, reply] {
+            const auto answer = QJsonDocument::fromJson(reply->readAll())
+                                    .object()["choices"][0]["message"]["content"]
+                                    .toString()
+                                    .trimmed();
+            if (reply->error() == QNetworkReply::NoError && !answer.isEmpty()) {
+                out << "Answer: " << answer << '\n';
+                out.flush();
+                result = 0;
+            } else {
+                err << "No answer from the model: " << reply->errorString() << '\n';
+                err.flush();
+            }
+            reply->deleteLater();
+            server.stop();
+        });
+    });
+    QMetaObject::invokeMethod(&server, [&] { server.start(config); }, Qt::QueuedConnection);
+    return QCoreApplication::exec();
+}
+
+}  // namespace
 
 int main(int argc, char* argv[]) {
     // Parse before creating the GUI so --help and --version work without a display.
@@ -41,7 +109,7 @@ int main(int argc, char* argv[]) {
     // The command-line modes must work without a display.
     std::unique_ptr<QCoreApplication> app;
     const bool headless = options.scan || options.setupRuntime || options.listModels ||
-                          !options.downloadModel.isEmpty();
+                          !options.downloadModel.isEmpty() || options.checkServer;
     if (headless) {
         app = std::make_unique<QCoreApplication>(argc, argv);
     } else {
@@ -67,6 +135,10 @@ int main(int argc, char* argv[]) {
     if (options.scan) {
         out << QJsonDocument(forgestudio::toJson(hardware)).toJson();
         return saved ? 0 : 1;
+    }
+
+    if (options.checkServer) {
+        return checkServer(dataDir);
     }
 
     QFile manifest(QStringLiteral(":/config/llama_runtime.json"));
@@ -170,9 +242,11 @@ int main(int argc, char* argv[]) {
         return app->exec();
     }
 
+    forgestudio::ServerSupervisor server;
     forgestudio::MainWindow window(options.workspace, hardware);
     window.show();
     window.setModels(models, &modelInstaller, dataDir);
+    window.setServer(&server);
     window.setUpRuntime(&installer);
     return app->exec();
 }

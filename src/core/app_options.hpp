@@ -13,6 +13,7 @@ struct AppOptions {
     bool scan = false;
     bool setupRuntime = false;
     bool listModels = false;
+    bool checkServer = false;
     QString downloadModel;  // model id
 };
 
