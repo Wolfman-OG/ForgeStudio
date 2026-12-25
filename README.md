@@ -2,7 +2,10 @@
 
 Local AI coding workspace built on `llama.cpp`, written in C++20 with Qt 6.
 
-Current state: Stage 2 (hardware scan). The window shows the detected hardware.
+Current state: Stage 3 (runtime download). On first launch the app downloads a pinned `llama.cpp`
+build (`config/llama_runtime.json`), checks its SHA-256, test-runs it and falls back from
+Vulkan to CPU. `forgestudio --setup-runtime` does the same without a window.
+The window shows the detected hardware.
 `forgestudio --scan` prints it and saves `~/.local/share/forgestudio/hardware_baseline.json`.
 
 ## Requirements

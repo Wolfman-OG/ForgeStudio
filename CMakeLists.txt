@@ -1,26 +1,32 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.2.1 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.2 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Core Network Widgets)
 find_package(Vulkan REQUIRED)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 
 add_library(forgestudio_core STATIC
     src/core/app_options.cpp
+    src/core/downloader.cpp
+    src/core/runtime.cpp
     src/core/gpu_vulkan.cpp
     src/core/hardware.cpp
 )
 target_include_directories(forgestudio_core PUBLIC src)
-target_link_libraries(forgestudio_core PUBLIC Qt6::Core Vulkan::Vulkan)
+target_link_libraries(forgestudio_core PUBLIC Qt6::Core Qt6::Network Vulkan::Vulkan)
 
 add_executable(forgestudio
     src/main.cpp
     src/ui/main_window.cpp
+)
+qt_add_resources(forgestudio "config"
+    PREFIX "/"
+    FILES config/llama_runtime.json
 )
 target_link_libraries(forgestudio PRIVATE forgestudio_core Qt6::Widgets)
 target_compile_definitions(forgestudio PRIVATE FORGESTUDIO_VERSION="${PROJECT_VERSION}")
@@ -40,6 +46,11 @@ if(BUILD_TESTING)
     add_executable(test_hardware tests/test_hardware.cpp)
     target_link_libraries(test_hardware PRIVATE forgestudio_core Qt6::Test)
     add_test(NAME hardware COMMAND test_hardware)
+
+    add_executable(test_runtime tests/test_runtime.cpp)
+    target_link_libraries(test_runtime PRIVATE forgestudio_core Qt6::Test)
+    target_compile_definitions(test_runtime PRIVATE SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    add_test(NAME runtime COMMAND test_runtime)
 endif()
 
 install(TARGETS forgestudio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

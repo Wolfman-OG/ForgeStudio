@@ -44,6 +44,10 @@ jobs:
           forgestudio --scan | tee scan.json
           grep -q '"ram_total_bytes"' scan.json
           test -s "$HOME/.local/share/forgestudio/hardware_baseline.json"
+      - name: Download and test llama.cpp
+        run: |
+          forgestudio --setup-runtime
+          grep -q '"variant": "cpu"' "$HOME/.local/share/forgestudio/runtime_manifest.json"
       - name: Window stays open
         run: |
           code=0

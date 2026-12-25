@@ -6,7 +6,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Local AI coding workspace")
 set(CPACK_DEBIAN_PACKAGE_SECTION "devel")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 # Ubuntu 22.04 ships the X11 platform plugin separately; newer releases include it in libqt6gui6t64.
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-qpa-plugins | libqt6gui6t64")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-qpa-plugins | libqt6gui6t64, libgomp1, libssl3 | libssl3t64, ca-certificates, tar")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, mesa-vulkan-drivers")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 include(CPack)

@@ -1,5 +1,7 @@
 #include <QApplication>
+#include <QFile>
 #include <QJsonDocument>
+#include <QNetworkProxyFactory>
 #include <QStandardPaths>
 #include <QTextStream>
 
@@ -8,6 +10,7 @@
 
 #include "core/app_options.hpp"
 #include "core/hardware.hpp"
+#include "core/runtime.hpp"
 #include "ui/main_window.hpp"
 
 int main(int argc, char* argv[]) {
@@ -33,9 +36,9 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    // --scan must work without a display, so it gets a non-GUI application.
+    // --scan and --setup-runtime must work without a display.
     std::unique_ptr<QCoreApplication> app;
-    if (options.scan) {
+    if (options.scan || options.setupRuntime) {
         app = std::make_unique<QCoreApplication>(argc, argv);
     } else {
         app = std::make_unique<QApplication>(argc, argv);
@@ -43,6 +46,8 @@ int main(int argc, char* argv[]) {
     }
     QCoreApplication::setApplicationName(QStringLiteral("forgestudio"));
     QCoreApplication::setApplicationVersion(QStringLiteral(FORGESTUDIO_VERSION));
+
+    QNetworkProxyFactory::setUseSystemConfiguration(true);  // honour https_proxy
 
     const QString dataDir =
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
@@ -60,7 +65,42 @@ int main(int argc, char* argv[]) {
         return saved ? 0 : 1;
     }
 
+    QFile manifest(QStringLiteral(":/config/llama_runtime.json"));
+    QString manifestError;
+    const bool opened = manifest.open(QIODevice::ReadOnly);
+    const auto spec = forgestudio::parseRuntimeSpec(
+        opened ? manifest.readAll() : QByteArray(), &manifestError);
+    if (!manifestError.isEmpty()) {
+        err << manifestError << '\n';
+        return 1;
+    }
+    forgestudio::RuntimeInstaller installer(spec, dataDir);
+
+    if (options.setupRuntime) {
+        using Installer = forgestudio::RuntimeInstaller;
+        QObject::connect(&installer, &Installer::status, app.get(), [&out](const QString& text) {
+            out << text << '\n';
+            out.flush();
+        });
+        QObject::connect(&installer, &Installer::finished, app.get(),
+                         [&](bool ok, const QString& error) {
+                             if (ok) {
+                                 out << "Ready: " << installer.serverPath() << '\n';
+                             } else {
+                                 err << error << '\n';
+                             }
+                             out.flush();
+                             err.flush();
+                             QCoreApplication::exit(ok ? 0 : 1);
+                         });
+        // Queued, so that exit() is called only once the event loop is running.
+        QMetaObject::invokeMethod(
+            app.get(), [&] { installer.start(hardware); }, Qt::QueuedConnection);
+        return app->exec();
+    }
+
     forgestudio::MainWindow window(options.workspace, hardware);
     window.show();
+    window.setUpRuntime(&installer);
     return app->exec();
 }

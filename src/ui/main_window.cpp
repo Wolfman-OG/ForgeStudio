@@ -2,7 +2,10 @@
 
 #include <QLabel>
 #include <QLocale>
+#include <QProgressBar>
+#include <QPushButton>
 #include <QStatusBar>
+#include <QVBoxLayout>
 
 namespace forgestudio {
 namespace {
@@ -33,7 +36,7 @@ QString summary(const HardwareProfile& hw) {
 
 MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware,
                        QWidget* parent)
-    : QMainWindow(parent) {
+    : QMainWindow(parent), hardware_(hardware) {
     setWindowTitle(QStringLiteral("ForgeStudio"));
     resize(960, 640);
 
@@ -41,11 +44,63 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     info->setTextFormat(Qt::PlainText);
     info->setTextInteractionFlags(Qt::TextSelectableByMouse);
     info->setAlignment(Qt::AlignCenter);
-    setCentralWidget(info);
+
+    runtimeStatus_ = new QLabel(this);
+    runtimeStatus_->setTextFormat(Qt::PlainText);
+    runtimeStatus_->setAlignment(Qt::AlignCenter);
+    runtimeStatus_->setWordWrap(true);
+    progress_ = new QProgressBar(this);
+    progress_->hide();
+    button_ = new QPushButton(this);
+    button_->hide();
+
+    auto* central = new QWidget(this);
+    auto* layout = new QVBoxLayout(central);
+    layout->addStretch();
+    layout->addWidget(info);
+    layout->addWidget(runtimeStatus_);
+    layout->addWidget(progress_);
+    layout->addWidget(button_, 0, Qt::AlignCenter);
+    layout->addStretch();
+    setCentralWidget(central);
 
     statusBar()->showMessage(workspace.isEmpty()
                                  ? QStringLiteral("No workspace selected")
                                  : QStringLiteral("Workspace: %1").arg(workspace));
+}
+
+void MainWindow::setUpRuntime(RuntimeInstaller* installer) {
+    const auto begin = [this, installer] {
+        busy_ = true;
+        progress_->setRange(0, 0);  // unknown until the first bytes arrive
+        progress_->show();
+        button_->setText(QStringLiteral("Cancel"));
+        button_->show();
+        installer->start(hardware_);
+    };
+    connect(installer, &RuntimeInstaller::status, runtimeStatus_, &QLabel::setText);
+    connect(installer, &RuntimeInstaller::progress, this, [this](qint64 received, qint64 total) {
+        progress_->setRange(0, 1000);
+        progress_->setValue(total > 0 ? static_cast<int>(received * 1000 / total) : 0);
+    });
+    connect(installer, &RuntimeInstaller::finished, this,
+            [this, installer](bool ok, const QString& error) {
+                busy_ = false;
+                progress_->hide();
+                button_->setVisible(!ok);
+                button_->setText(QStringLiteral("Try again"));
+                runtimeStatus_->setText(
+                    ok ? QStringLiteral("llama.cpp is ready (%1 build)").arg(installer->variant())
+                       : error);
+            });
+    connect(button_, &QPushButton::clicked, this, [this, installer, begin] {
+        if (busy_) {
+            installer->cancel();
+        } else {
+            begin();
+        }
+    });
+    begin();
 }
 
 }  // namespace forgestudio

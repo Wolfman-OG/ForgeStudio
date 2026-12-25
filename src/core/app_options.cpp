@@ -11,6 +11,8 @@ const QString kWorkspace = QStringLiteral("workspace");
 void configure(QCommandLineParser& parser) {
     parser.addOption({kWorkspace, QStringLiteral("Folder the tools may work in."),
                       QStringLiteral("dir")});
+    parser.addOption({QStringLiteral("setup-runtime"),
+                      QStringLiteral("Download and test llama.cpp without opening a window.")});
     parser.addOption({QStringLiteral("scan"),
                       QStringLiteral("Scan the hardware, save and print the result.")});
 }
@@ -31,6 +33,7 @@ AppOptions parseOptions(const QStringList& arguments) {
     options.help = parser.isSet(help);
     options.version = parser.isSet(version);
     options.scan = parser.isSet(QStringLiteral("scan"));
+    options.setupRuntime = parser.isSet(QStringLiteral("setup-runtime"));
 
     if (!parser.positionalArguments().isEmpty()) {
         options.error = QStringLiteral("Unexpected argument: %1")
@@ -55,6 +58,7 @@ QString helpText() {
         "Usage: forgestudio [options]\n"
         "  --workspace <dir>  Folder the tools may work in.\n"
         "  --scan             Scan the hardware, save and print the result.\n"
+        "  --setup-runtime    Download and test llama.cpp without opening a window.\n"
         "  -h, --help         Show this help.\n"
         "  -v, --version      Show the version.\n");
 }

@@ -11,6 +11,7 @@ struct AppOptions {
     bool help = false;
     bool version = false;
     bool scan = false;
+    bool setupRuntime = false;
 };
 
 // `arguments` includes the program name, as QCoreApplication::arguments() does.

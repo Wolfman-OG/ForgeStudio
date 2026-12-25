@@ -1,0 +1,201 @@
+#include <QCryptographicHash>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include "core/runtime.hpp"
+
+using namespace forgestudio;
+
+namespace {
+
+// Minimal HTTP server that serves one body and honours "Range: bytes=N-".
+class FileServer : public QTcpServer {
+public:
+    QByteArray body;
+    bool honourRange = true;
+    int requests = 0;
+    qint64 lastOffset = 0;
+
+    FileServer() {
+        listen(QHostAddress::LocalHost);
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            QTcpSocket* socket = nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
+                const QByteArray request = socket->readAll();
+                if (!request.contains("\r\n\r\n")) {
+                    return;
+                }
+                ++requests;
+                const int at = request.indexOf("Range: bytes=");
+                lastOffset = 0;
+                if (at >= 0) {
+                    lastOffset = request.mid(at + 13, request.indexOf('-', at + 13) - at - 13)
+                                     .toLongLong();
+                }
+                const bool partial = honourRange && lastOffset > 0;
+                const QByteArray data = partial ? body.mid(lastOffset) : body;
+                QByteArray head = partial ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " +
+                                                QByteArray::number(lastOffset) + "-" +
+                                                QByteArray::number(body.size() - 1) + "/" +
+                                                QByteArray::number(body.size()) + "\r\n"
+                                          : QByteArray("HTTP/1.1 200 OK\r\n");
+                head += "Content-Length: " + QByteArray::number(data.size()) +
+                        "\r\nConnection: close\r\n\r\n";
+                socket->write(head + data);
+                socket->disconnectFromHost();
+            });
+        });
+    }
+    QUrl url() const {
+        return QUrl(QStringLiteral("http://127.0.0.1:%1/file.tar.gz").arg(serverPort()));
+    }
+};
+
+QString hashOf(const QByteArray& data) {
+    return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+}
+
+QByteArray contents(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+void writeFile(const QString& path, const QByteArray& data) {
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(data);
+}
+
+bool download(const DownloadSpec& spec, QString* error = nullptr) {
+    Downloader downloader;
+    QSignalSpy spy(&downloader, &Downloader::finished);
+    downloader.start(spec);
+    if (spy.isEmpty() && !spy.wait(10000)) {
+        return false;
+    }
+    if (error != nullptr) {
+        *error = spy.first().at(1).toString();
+    }
+    return spy.first().at(0).toBool();
+}
+
+}  // namespace
+
+class RuntimeTest : public QObject {
+    Q_OBJECT
+    QByteArray body_ = QByteArray(200000, 'a') + QByteArray(200000, 'b');
+
+private slots:
+    void downloadsAndVerifies() {
+        FileServer server;
+        server.body = body_;
+        QTemporaryDir dir;
+        const QString target = dir.filePath("sub/file");
+        QVERIFY(download({server.url(), target, body_.size(), hashOf(body_)}));
+        QCOMPARE(contents(target), body_);
+        QVERIFY(!QFile::exists(target + ".part"));
+    }
+    void rejectsDamagedDownload() {
+        FileServer server;
+        server.body = body_;
+        server.body[10] = 'x';
+        QTemporaryDir dir;
+        const QString target = dir.filePath("file");
+        QString error;
+        QVERIFY(!download({server.url(), target, body_.size(), hashOf(body_)}, &error));
+        QVERIFY(error.contains("Checksum"));
+        QVERIFY(!QFile::exists(target));
+        QVERIFY(!QFile::exists(target + ".part"));
+    }
+    void resumes() {
+        FileServer server;
+        server.body = body_;
+        QTemporaryDir dir;
+        const QString target = dir.filePath("file");
+        writeFile(target + ".part", body_.left(150000));
+        QVERIFY(download({server.url(), target, body_.size(), hashOf(body_)}));
+        QCOMPARE(server.lastOffset, qint64(150000));
+        QCOMPARE(contents(target), body_);
+    }
+    void restartsIfRangeIgnored() {
+        FileServer server;
+        server.body = body_;
+        server.honourRange = false;
+        QTemporaryDir dir;
+        const QString target = dir.filePath("file");
+        writeFile(target + ".part", body_.left(1000));
+        QVERIFY(download({server.url(), target, body_.size(), hashOf(body_)}));
+        QCOMPARE(contents(target), body_);
+    }
+    void rejectsOversizedDownload() {
+        FileServer server;
+        server.body = body_ + "extra";
+        QTemporaryDir dir;
+        const QString target = dir.filePath("file");
+        QVERIFY(!download({server.url(), target, body_.size(), hashOf(body_)}));
+        QVERIFY(!QFile::exists(target));
+    }
+    void keepsPartialFileWhenShort() {
+        FileServer server;
+        server.body = body_.left(1000);
+        QTemporaryDir dir;
+        const QString target = dir.filePath("file");
+        QVERIFY(!download({server.url(), target, body_.size(), hashOf(body_)}));
+        QCOMPARE(contents(target + ".part").size(), 1000);
+    }
+    void parsesShippedManifest() {
+        QFile file(QStringLiteral(SOURCE_DIR "/config/llama_runtime.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QString error;
+        const auto spec = parseRuntimeSpec(file.readAll(), &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(spec.cpu.url != spec.vulkan.url);
+        parseRuntimeSpec("{}", &error);
+        QVERIFY(!error.isEmpty());
+    }
+    void deviceList() {
+        QVERIFY(hasListedDevice("Available devices:\n  Vulkan0: Some GPU (8192 MiB, 8000 MiB free)\n"));
+        QVERIFY(!hasListedDevice("Available devices:\n  (none)\n"));
+        QVERIFY(!hasListedDevice("error: no such option"));
+    }
+    // Fake llama.cpp archives: the Vulkan one reports no device, so CPU must be chosen.
+    void installsAndFallsBackToCpu() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("src/llama"));
+        const QString script = dir.filePath("src/llama/llama-server");
+        writeFile(script, "#!/bin/sh\necho 'Available devices:'\necho '  (none)'\n");
+        QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString archive = dir.filePath("a.tar.gz");
+        QCOMPARE(QProcess::execute("tar", {"-czf", archive, "-C", dir.filePath("src"), "llama"}), 0);
+
+        FileServer server;
+        server.body = contents(archive);
+        const RuntimeAsset asset{server.url(), server.body.size(), hashOf(server.body)};
+        HardwareProfile hardware;
+        hardware.arch = "x86_64";
+        hardware.gpus.append({"Test GPU", false, 1});
+
+        RuntimeInstaller installer({"t1", asset, asset}, dir.filePath("data"));
+        QSignalSpy spy(&installer, &RuntimeInstaller::finished);
+        installer.start(hardware);
+        QVERIFY(spy.wait(20000));
+        QVERIFY2(spy.first().at(0).toBool(), qPrintable(spy.first().at(1).toString()));
+        QCOMPARE(installer.variant(), QString("cpu"));
+        QVERIFY(QFile::exists(installer.serverPath()));
+        QVERIFY(QFile::exists(dir.filePath("data/runtime_manifest.json")));
+
+        // A second start reuses the install without downloading again.
+        hardware.gpus.clear();
+        const int requests = server.requests;
+        installer.start(hardware);
+        QVERIFY(spy.wait(20000));
+        QVERIFY(spy.last().at(0).toBool());
+        QCOMPARE(server.requests, requests);
+    }
+};
+
+QTEST_GUILESS_MAIN(RuntimeTest)
+#include "test_runtime.moc"
