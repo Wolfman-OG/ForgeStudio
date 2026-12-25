@@ -1,0 +1,49 @@
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+namespace forgestudio {
+
+struct Listing {
+    QStringList lines;
+    bool truncated = false;
+};
+
+// File operations confined to one folder. Every path goes through openat2(RESOLVE_BENEATH), so
+// the kernel refuses "..", absolute links and symlinks that lead outside, including dangling
+// ones. Paths are relative to the folder; absolute paths are accepted only if they are inside it.
+// Each method returns false and sets `error` on failure.
+class Workspace {
+public:
+    static constexpr qint64 kMaxFileBytes = 1024 * 1024;
+    static constexpr int kMaxEntries = 500;
+    static constexpr int kMaxMatches = 100;
+
+    explicit Workspace(const QString& root);
+    ~Workspace();
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
+
+    bool isOpen() const { return rootFd_ >= 0; }
+    QString root() const { return root_; }
+
+    bool read(const QString& path, QString* content, QString* error) const;
+    bool write(const QString& path, const QString& content, QString* error);
+    // Replaces `oldText`, which must occur exactly once.
+    bool patch(const QString& path, const QString& oldText, const QString& newText, QString* error);
+    // Folders end in "/", symbolic links in "@".
+    bool list(const QString& path, Listing* result, QString* error) const;
+    // Case-sensitive text search, as "file:line: text". Skips links, binary and large files.
+    bool search(const QString& query, const QString& path, Listing* result, QString* error) const;
+
+private:
+    bool relative(const QString& path, QStringList* parts, QString* error) const;
+    int openBeneath(const QStringList& parts, int flags) const;
+    int openParent(const QStringList& parts, bool create) const;
+
+    QString root_;
+    int rootFd_ = -1;
+};
+
+}  // namespace forgestudio

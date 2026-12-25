@@ -2,7 +2,11 @@
 
 Local AI coding workspace built on `llama.cpp`, written in C++20 with Qt 6.
 
-Current state: Stage 5 (model server). The app runs `llama-server` on `127.0.0.1:9931` with a random
+Current state: Stage 6 (scoped file tools, not yet connected to the model). Read, write, patch, list and
+search are confined to the workspace folder by `openat2(RESOLVE_BENEATH)`; they need
+Linux 5.6 or newer.
+
+Model server: The app runs `llama-server` on `127.0.0.1:9931` with a random
 API key per run, and stops it on exit. Its log is in
 `~/.local/share/forgestudio/logs/`. `--check-server` loads the model and asks one question.
 
