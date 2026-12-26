@@ -133,10 +133,17 @@ void ChatPanel::chooseWorkspace() {
 }
 
 void ChatPanel::connectModel(const QUrl& baseUrl, const QByteArray& apiKey) {
-    baseUrl_ = baseUrl;
-    apiKey_ = apiKey;
+    connectEndpoint(localEndpoint(baseUrl, apiKey));
+}
+
+void ChatPanel::connectEndpoint(const Endpoint& endpoint) {
+    endpoint_ = endpoint;
+    connected_ = true;
     if (!transcript_->toPlainText().isEmpty()) {
-        append(QStringLiteral("\n— The model restarted; it has forgotten the above. —\n"));
+        append(endpoint.online
+                   ? QStringLiteral("\n— Now using %1; it has not seen the above. —\n")
+                         .arg(endpoint.label)
+                   : QStringLiteral("\n— The model restarted; it has forgotten the above. —\n"));
     }
     createAgent();
 }
@@ -146,7 +153,8 @@ void ChatPanel::disconnectModel() {
         agent_->cancel();  // updates the view through finished()
         agent_.reset();
     }
-    baseUrl_.clear();
+    connected_ = false;
+    endpoint_ = {};
     update();
 }
 
@@ -160,11 +168,11 @@ void ChatPanel::newConversation() {
 
 void ChatPanel::createAgent() {
     agent_.reset();
-    if (!workspace_ || baseUrl_.isEmpty()) {
+    if (!workspace_ || !connected_) {
         update();
         return;
     }
-    agent_ = std::make_unique<Agent>(workspace_.get(), baseUrl_, apiKey_);
+    agent_ = std::make_unique<Agent>(workspace_.get(), endpoint_);
     connect(agent_.get(), &Agent::textReceived, this, &ChatPanel::append);
     connect(agent_.get(), &Agent::toolStarted, this,
             [this](const QString& name, const QString& path) {

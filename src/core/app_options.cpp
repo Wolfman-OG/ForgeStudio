@@ -23,6 +23,16 @@ void configure(QCommandLineParser& parser) {
                       QStringLiteral("prompt")});
     parser.addOption({QStringLiteral("allow-writes"),
                       QStringLiteral("Let --ask change files.")});
+    parser.addOption({QStringLiteral("provider"),
+                      QStringLiteral("Send --ask to an online service: gemini, claude or custom."),
+                      QStringLiteral("name")});
+    parser.addOption({QStringLiteral("api-key-env"),
+                      QStringLiteral("Environment variable that holds the API key."),
+                      QStringLiteral("NAME")});
+    parser.addOption({QStringLiteral("model"),
+                      QStringLiteral("Model name for the online service."), QStringLiteral("name")});
+    parser.addOption({QStringLiteral("chat-url"),
+                      QStringLiteral("Chat address for --provider custom."), QStringLiteral("url")});
     parser.addOption({QStringLiteral("scan"),
                       QStringLiteral("Scan the hardware, save and print the result.")});
 }
@@ -58,6 +68,33 @@ AppOptions parseOptions(const QStringList& arguments) {
         return options;
     }
 
+    options.provider = parser.value(QStringLiteral("provider"));
+    options.apiKeyEnv = parser.value(QStringLiteral("api-key-env"));
+    options.model = parser.value(QStringLiteral("model"));
+    options.chatUrl = parser.value(QStringLiteral("chat-url"));
+    if (parser.isSet(QStringLiteral("provider"))) {
+        if (options.provider != QStringLiteral("gemini") &&
+            options.provider != QStringLiteral("claude") &&
+            options.provider != QStringLiteral("custom")) {
+            options.error = QStringLiteral("--provider must be gemini, claude or custom");
+            return options;
+        }
+        if (options.ask.isEmpty()) {
+            options.error = QStringLiteral("--provider is used with --ask");
+            return options;
+        }
+        if (options.apiKeyEnv.isEmpty()) {
+            options.error = QStringLiteral(
+                "--provider needs --api-key-env NAME (the key is read from that variable, "
+                "never from the command line)");
+            return options;
+        }
+        if (options.provider == QStringLiteral("custom") && options.chatUrl.isEmpty()) {
+            options.error = QStringLiteral("--provider custom needs --chat-url");
+            return options;
+        }
+    }
+
     if (!parser.positionalArguments().isEmpty()) {
         options.error = QStringLiteral("Unexpected argument: %1")
                             .arg(parser.positionalArguments().constFirst());
@@ -87,6 +124,10 @@ QString helpText() {
         "  --check-server     Load the model, ask it one question and stop.\n"
         "  --ask <prompt>     Run one request in the workspace.\n"
         "  --allow-writes     Let --ask change files.\n"
+        "  --provider <gemini|claude|custom>  Send --ask to an online service instead.\n"
+        "  --api-key-env <NAME>  Environment variable holding the API key.\n"
+        "  --model <name>     Model for the online service.\n"
+        "  --chat-url <url>   Chat address for --provider custom.\n"
         "  -h, --help         Show this help.\n"
         "  -v, --version      Show the version.\n");
 }

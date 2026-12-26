@@ -1,4 +1,7 @@
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDir>
+#include <QLineEdit>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -19,6 +22,7 @@
 #include "ui/chat_panel.hpp"
 #include "ui/main_window.hpp"
 #include "ui/models_dialog.hpp"
+#include "ui/online_dialog.hpp"
 
 using namespace forgestudio;
 
@@ -193,6 +197,93 @@ private slots:
         QCOMPARE(installedModel(data.path()), QString());
         QVERIFY(button(&window, "Download")->isVisibleTo(&window));
         dialog->close();
+    }
+
+
+    // The online option: the dialog insists on consent, and the window then talks to the service.
+    void onlineDialogNeedsConsentAndAValidKey() {
+        QTemporaryDir cfg;
+        OnlineSettings settings(cfg.path());
+        OnlineDialog dialog(&settings);
+        dialog.show();
+        const auto press = [&] { dialog.findChild<QPushButton*>("use")->click(); };
+        const auto problem = [&] { return dialog.findChild<QLabel*>("problem")->text(); };
+        auto* provider = dialog.findChild<QComboBox*>("provider");
+        provider->setCurrentIndex(provider->findData("claude"));
+        QCOMPARE(dialog.findChild<QLineEdit*>("model")->text(), QString("claude-sonnet-5-5"));
+        QVERIFY(!dialog.findChild<QLineEdit*>("url")->isVisibleTo(&dialog));  // fixed address
+
+        press();
+        QVERIFY(problem().contains("API key"));
+        dialog.findChild<QLineEdit*>("key")->setText("sk-test");
+        QCOMPARE(dialog.findChild<QLineEdit*>("key")->echoMode(), QLineEdit::Password);
+        press();
+        QVERIFY(problem().contains("agree"));  // no consent, nothing saved
+        QVERIFY(settings.load().consented.isEmpty());
+        QVERIFY(settings.key("claude").isEmpty());
+
+        dialog.findChild<QCheckBox*>("consent")->setChecked(true);
+        dialog.findChild<QCheckBox*>("remember")->setChecked(true);
+        press();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        const Endpoint e = dialog.endpoint();
+        QVERIFY(e.online);
+        QCOMPARE(e.chatUrl.toString(), QString("https://api.anthropic.com/v1/chat/completions"));
+        QCOMPARE(e.apiKey, QByteArray("sk-test"));
+        QCOMPARE(settings.key("claude"), QByteArray("sk-test"));
+        QCOMPARE(settings.load().consented, QStringList{"claude"});
+
+        // next time the choices are filled in, but without "remember" the key is forgotten
+        OnlineDialog again(&settings);
+        QCOMPARE(again.findChild<QComboBox*>("provider")->currentData().toString(), QString("claude"));
+        QCOMPARE(again.findChild<QLineEdit*>("key")->text(), QString("sk-test"));
+        again.findChild<QCheckBox*>("remember")->setChecked(false);
+        again.findChild<QPushButton*>("use")->click();
+        QVERIFY(settings.key("claude").isEmpty());
+    }
+
+    void windowCanUseAnOnlineServiceInsteadOfALocalModel() {
+        QTemporaryDir cfg;
+        FakeModel service;
+        service.replies = {say("hello from the cloud")};
+        HardwareProfile hardware;
+        hardware.arch = "x86_64";
+        MainWindow window(dir_.path(), hardware);
+        window.setOnlineSettingsDir(cfg.path());
+        window.resize(1000, 600);
+        window.show();
+        QVERIFY(!window.usingOnline());
+        auto* local = window.findChild<QPushButton*>("local");
+        QVERIFY(!local->isVisibleTo(&window));
+
+        window.findChild<QPushButton*>("online")->click();
+        auto* dialog = window.findChild<OnlineDialog*>();
+        QVERIFY(dialog != nullptr);
+        auto* provider = dialog->findChild<QComboBox*>("provider");
+        provider->setCurrentIndex(provider->findData("custom"));
+        QVERIFY(dialog->findChild<QLineEdit*>("url")->isVisibleTo(dialog));
+        dialog->findChild<QLineEdit*>("url")->setText(service.url().toString() + "/chat/completions");
+        dialog->findChild<QLineEdit*>("model")->setText("cloud-model");
+        dialog->findChild<QLineEdit*>("key")->setText("sk-window");
+        dialog->findChild<QCheckBox*>("consent")->setChecked(true);
+        dialog->findChild<QPushButton*>("use")->click();
+
+        QVERIFY(window.usingOnline());
+        QVERIFY(local->isVisibleTo(&window));
+        QVERIFY(window.findChild<QLabel*>("source")->text().contains("online"));
+        auto* input = window.findChild<QPlainTextEdit*>("input");
+        auto* send = window.findChild<QPushButton*>("send");
+        input->setPlainText("hi");
+        QVERIFY(send->isEnabled());
+        send->click();
+        QTRY_VERIFY(window.findChild<QPlainTextEdit*>("transcript")->toPlainText().contains("hello from the cloud"));
+        QVERIFY(service.heads.first().contains("Bearer sk-window"));
+        QCOMPARE(service.requests.first()["model"].toString(), QString("cloud-model"));
+        QVERIFY(!window.findChild<QPlainTextEdit*>("transcript")->toPlainText().contains("sk-window"));
+
+        local->click();  // back to the local model (none installed here)
+        QVERIFY(!window.usingOnline());
+        QVERIFY(!local->isVisibleTo(&window));
     }
 
     void refusesHomeAndItsParents() {

@@ -4,6 +4,7 @@
 #include "ui/chat_panel.hpp"
 #include "ui/model_panel.hpp"
 #include "ui/models_dialog.hpp"
+#include "ui/online_dialog.hpp"
 #include "ui/server_panel.hpp"
 
 #include <QDialog>
@@ -76,6 +77,9 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     backButton_ = new QPushButton(QStringLiteral("Back to chat"), this);
     backButton_->hide();
     layout->addWidget(backButton_, 0, Qt::AlignCenter);
+    onlineSetupButton_ = new QPushButton(QStringLiteral("Computer too slow? Use an online AI instead…"), this);
+    onlineSetupButton_->setObjectName(QStringLiteral("onlineSetup"));
+    layout->addWidget(onlineSetupButton_, 0, Qt::AlignCenter);
     layout->addStretch();
     layout_ = layout;
 
@@ -86,7 +90,20 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     modelsButton_ = new QPushButton(QStringLiteral("Models…"), this);
     modelsButton_->hide();
     header_ = new QHBoxLayout;
+    sourceLabel_ = new QLabel(this);
+    sourceLabel_->setObjectName(QStringLiteral("source"));
+    sourceLabel_->setTextFormat(Qt::PlainText);
+    sourceLabel_->hide();
+    onlineButton_ = new QPushButton(QStringLiteral("Online AI…"), this);
+    onlineButton_->setObjectName(QStringLiteral("online"));
+    onlineButton_->setToolTip(QStringLiteral("Use Gemini, Claude or another online service instead of the model on this computer"));
+    localButton_ = new QPushButton(QStringLiteral("Use local model"), this);
+    localButton_->setObjectName(QStringLiteral("local"));
+    localButton_->hide();
+    header_->addWidget(sourceLabel_);
     header_->addStretch();
+    header_->addWidget(localButton_);
+    header_->addWidget(onlineButton_);
     header_->addWidget(modelsButton_);
     auto* help = new QPushButton(QStringLiteral("Help"), this);
     header_->addWidget(help);
@@ -99,10 +116,15 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     setCentralWidget(central);
 
     connect(modelsButton_, &QPushButton::clicked, this, &MainWindow::showModels);
+    connect(onlineButton_, &QPushButton::clicked, this, &MainWindow::showOnline);
+    connect(onlineSetupButton_, &QPushButton::clicked, this, &MainWindow::showOnline);
+    connect(localButton_, &QPushButton::clicked, this, &MainWindow::useLocalModel);
     connect(backButton_, &QPushButton::clicked, this,
             [this] { pages_->setCurrentWidget(chat_); });
     connect(chat_, &ChatPanel::busyChanged, this, [this](bool busy) {
         modelsButton_->setEnabled(!busy);
+        onlineButton_->setEnabled(!busy);
+        localButton_->setEnabled(!busy);
         if (!busy && switchWhenIdle_) {
             switchWhenIdle_ = false;
             QMetaObject::invokeMethod(this, &MainWindow::restartModel, Qt::QueuedConnection);
@@ -167,6 +189,9 @@ void MainWindow::offerModels() {
         return;
     }
     modelsButton_->show();
+    if (online_) {
+        return;  // the user chose an online AI; do not start the local model over it
+    }
     const QString installed = installedModel(dataDir_);
     for (const ModelInfo& model : models_) {
         if (model.id == installed) {
@@ -197,9 +222,15 @@ void MainWindow::setServer(ServerSupervisor* server) {
     serverPanel_->hide();
     header_->insertWidget(0, serverPanel_, 1);
     connect(server, &ServerSupervisor::ready, this,
-            [this] { chat_->connectModel(server_->baseUrl(), server_->apiKey()); });
+            [this] {
+                if (!online_) {
+                    chat_->connectModel(server_->baseUrl(), server_->apiKey());
+                }
+            });
     connect(server, &ServerSupervisor::stopped, this, [this] {
-        chat_->disconnectModel();
+        if (!online_) {
+            chat_->disconnectModel();
+        }
         if (restart_) {
             restart_ = false;
             QMetaObject::invokeMethod(this, &MainWindow::startModel, Qt::QueuedConnection);
@@ -217,6 +248,8 @@ void MainWindow::setServer(ServerSupervisor* server) {
 }
 
 void MainWindow::startModel() {
+    online_ = false;
+    updateSource();
     if (serverPanel_ != nullptr) {
         pages_->setCurrentWidget(chat_);
         serverPanel_->show();
@@ -225,6 +258,8 @@ void MainWindow::startModel() {
 }
 
 void MainWindow::restartModel() {
+    online_ = false;
+    updateSource();
     if (server_ == nullptr || server_->state() == ServerSupervisor::State::Stopped) {
         startModel();
         return;
@@ -271,6 +306,48 @@ void MainWindow::showModels() {
         }
     });
     dialog->open();
+}
+
+}  // namespace forgestudio
+
+namespace forgestudio {
+
+void MainWindow::showOnline() {
+    auto* dialog = new OnlineDialog(&onlineSettings_, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        const Endpoint endpoint = dialog->endpoint();
+        online_ = true;
+        onlineLabel_ = endpoint.label;
+        if (server_ != nullptr && server_->state() != ServerSupervisor::State::Stopped) {
+            restart_ = false;
+            server_->stop();  // free the memory the local model was using
+        }
+        if (serverPanel_ != nullptr) {
+            serverPanel_->hide();
+        }
+        chat_->connectEndpoint(endpoint);
+        pages_->setCurrentWidget(chat_);
+        updateSource();
+    });
+    dialog->open();
+}
+
+void MainWindow::useLocalModel() {
+    online_ = false;
+    chat_->disconnectModel();
+    updateSource();
+    offerModels();
+}
+
+void MainWindow::updateSource() {
+    sourceLabel_->setVisible(online_);
+    sourceLabel_->setText(QStringLiteral("Using %1 (online). Messages and files it reads leave this computer.")
+                              .arg(onlineLabel_));
+    localButton_->setVisible(online_);
+    if (serverPanel_ != nullptr && !online_) {
+        serverPanel_->show();
+    }
 }
 
 }  // namespace forgestudio

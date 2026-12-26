@@ -139,6 +139,14 @@ int main(int argc, char* argv[]) {
         return saved ? 0 : 1;
     }
 
+    if (!options.provider.isEmpty()) {
+        const auto* provider = forgestudio::findProvider(options.provider);
+        const QByteArray key = qgetenv(options.apiKeyEnv.toUtf8().constData());
+        const QString model = options.model.isEmpty() ? provider->defaultModel : options.model;
+        return forgestudio::runAskOnline(
+            options.workspace, options.ask, options.allowWrites,
+            forgestudio::onlineEndpoint(*provider, model, options.chatUrl, key));
+    }
     if (!options.ask.isEmpty()) {
         return forgestudio::runAsk(dataDir, options.workspace, options.ask, options.allowWrites);
     }

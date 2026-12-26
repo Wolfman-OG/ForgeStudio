@@ -6,6 +6,7 @@
 #include <QUrl>
 
 #include "core/chat_stream.hpp"
+#include "core/endpoint.hpp"
 #include "core/tools.hpp"
 
 class QNetworkReply;
@@ -20,7 +21,10 @@ public:
     static constexpr int kMaxRounds = 8;    // model requests per user message
     static constexpr int kMaxFailures = 3;  // failed tool calls in a row
 
+    // Talks to the local llama-server.
     Agent(Workspace* workspace, QUrl baseUrl, QByteArray apiKey, QObject* parent = nullptr);
+    // Talks to any endpoint, local or online.
+    Agent(Workspace* workspace, Endpoint endpoint, QObject* parent = nullptr);
 
     bool busy() const { return busy_; }
     void send(const QString& text);
@@ -46,8 +50,8 @@ private:
     void end(bool ok, const QString& error);
 
     Workspace* workspace_;
-    QUrl baseUrl_;
-    QByteArray apiKey_;
+    Endpoint endpoint_;
+    int status_ = 0;  // HTTP status of the current reply
     QNetworkAccessManager network_;
     QNetworkReply* reply_ = nullptr;
     ChatStream stream_;

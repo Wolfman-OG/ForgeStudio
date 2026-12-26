@@ -17,6 +17,11 @@ struct AppOptions {
     QString ask;  // prompt for one request
     bool allowWrites = false;
     QString downloadModel;  // model id
+    // --ask against an online service instead of the local model.
+    QString provider;    // gemini, claude or custom
+    QString model;       // overrides the provider's default model
+    QString chatUrl;     // the custom provider's address
+    QString apiKeyEnv;   // name of the environment variable holding the key
 };
 
 // `arguments` includes the program name, as QCoreApplication::arguments() does.

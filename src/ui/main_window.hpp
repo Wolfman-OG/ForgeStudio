@@ -3,8 +3,10 @@
 #include <QMainWindow>
 #include <QString>
 
+#include "core/endpoint.hpp"
 #include "core/hardware.hpp"
 #include "core/models.hpp"
+#include "core/online_settings.hpp"
 #include "core/runtime.hpp"
 
 class QHBoxLayout;
@@ -34,6 +36,9 @@ public:
                    const QString& dataDir);
     // Runs the model once one is installed; call after setModels().
     void setServer(ServerSupervisor* server);
+    // Where the online option keeps its settings (the app's config folder by default).
+    void setOnlineSettingsDir(const QString& dir) { onlineSettings_ = OnlineSettings(dir); }
+    bool usingOnline() const { return online_; }
 
 private:
     void offerModels();
@@ -42,6 +47,9 @@ private:
     void showModels();
     void showHelp();
     void showDownloads();
+    void showOnline();
+    void useLocalModel();
+    void updateSource();
 
     HardwareProfile hardware_;
     QLabel* runtimeStatus_ = nullptr;
@@ -58,6 +66,13 @@ private:
     QHBoxLayout* header_ = nullptr;
     QPushButton* modelsButton_ = nullptr;
     QPushButton* backButton_ = nullptr;
+    QPushButton* onlineButton_ = nullptr;     // header: choose an online AI
+    QPushButton* localButton_ = nullptr;      // header: go back to the local model
+    QPushButton* onlineSetupButton_ = nullptr;  // setup page: skip the local model
+    QLabel* sourceLabel_ = nullptr;
+    OnlineSettings onlineSettings_;
+    bool online_ = false;
+    QString onlineLabel_;
     bool vulkan_ = false;
     bool restart_ = false;  // start again once the server has stopped
     bool switchWhenIdle_ = false;  // a new model arrived during an answer

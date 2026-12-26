@@ -41,6 +41,7 @@ class FakeModel : public QTcpServer {
 public:
     QList<QByteArray> replies;
     QList<QJsonObject> requests;
+    QList<QByteArray> heads;  // request line and headers of each request
     QByteArray status = "200 OK";
     bool silent = false;
 
@@ -61,6 +62,7 @@ public:
                 if (buffer->size() < head + 4 + length) {
                     return;
                 }
+                heads << buffer->left(head);
                 requests << QJsonDocument::fromJson(buffer->mid(head + 4, length)).object();
                 buffer->clear();
                 if (silent) {

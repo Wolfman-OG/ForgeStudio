@@ -16,11 +16,13 @@ QJsonObject message(const char* role, const QString& content) {
 }  // namespace
 
 Agent::Agent(Workspace* workspace, QUrl baseUrl, QByteArray apiKey, QObject* parent)
-    : QObject(parent),
-      workspace_(workspace),
-      baseUrl_(std::move(baseUrl)),
-      apiKey_(std::move(apiKey)) {
-    network_.setProxy(QNetworkProxy::NoProxy);  // the server is local
+    : Agent(workspace, localEndpoint(baseUrl, apiKey), parent) {}
+
+Agent::Agent(Workspace* workspace, Endpoint endpoint, QObject* parent)
+    : QObject(parent), workspace_(workspace), endpoint_(std::move(endpoint)) {
+    if (!endpoint_.online) {
+        network_.setProxy(QNetworkProxy::NoProxy);  // the server is local
+    }
     reset();
 }
 
@@ -54,23 +56,34 @@ void Agent::request() {
     }
     stream_ = {};
     errorBody_.clear();
-    QNetworkRequest request(QUrl(baseUrl_.toString() + "/v1/chat/completions"));
+    if (const QString problem = endpointProblem(endpoint_); !problem.isEmpty()) {
+        end(false, problem);
+        return;
+    }
+    status_ = 0;
+    QNetworkRequest request(endpoint_.chatUrl);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("Authorization", "Bearer " + apiKey_);
+    request.setRawHeader("Authorization", "Bearer " + endpoint_.apiKey);
     request.setTransferTimeout(15 * 60 * 1000);  // a CPU can take minutes to answer
-    const QJsonObject body{{"messages", messages_},
-                           {"tools", toolSchemas()},
-                           {"stream", true},
-                           {"max_tokens", 2048},
-                           {"chat_template_kwargs", QJsonObject{{"enable_thinking", false}}}};
+    QJsonObject body{{"messages", messages_},
+                     {"tools", toolSchemas()},
+                     {"stream", true},
+                     {"max_tokens", 2048}};
+    if (!endpoint_.model.isEmpty()) {
+        body.insert("model", endpoint_.model);
+    }
+    if (!endpoint_.online) {
+        // A llama.cpp option; online services may reject fields they do not know.
+        body.insert("chat_template_kwargs", QJsonObject{{"enable_thinking", false}});
+    }
     reply_ = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
     connect(reply_, &QNetworkReply::readyRead, this, &Agent::readReply);
     connect(reply_, &QNetworkReply::finished, this, &Agent::replyFinished);
 }
 
 void Agent::readReply() {
-    const int status = reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (status != 200) {
+    status_ = reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status_ != 200) {
         errorBody_ += reply_->readAll();
         return;
     }
@@ -96,6 +109,25 @@ void Agent::replyFinished() {
                             .toString();
         if (error.isEmpty()) {
             error = stream_.error().isEmpty() ? networkText : stream_.error();
+        }
+        if (endpoint_.online) {
+            // Plain wording for the common failures; the service's own message follows.
+            QString hint;
+            if (status_ == 401 || status_ == 403) {
+                hint = QStringLiteral("The service did not accept the API key.");
+            } else if (status_ == 429) {
+                hint = QStringLiteral("The service says there are too many requests or the quota "
+                                      "is used up.");
+            } else if (status_ == 404) {
+                hint = QStringLiteral("The service did not find that model or address.");
+            }
+            if (!hint.isEmpty()) {
+                error = hint + QStringLiteral(" (") + error + QStringLiteral(")");
+            }
+            // Never show the key, even if a service echoes it back.
+            if (!endpoint_.apiKey.isEmpty()) {
+                error.replace(QString::fromUtf8(endpoint_.apiKey), QStringLiteral("[key]"));
+            }
         }
         if (error.contains("context", Qt::CaseInsensitive)) {
             error += QStringLiteral("\nThe conversation is too long; start a new one.");

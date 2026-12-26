@@ -24,6 +24,7 @@ public:
 
     bool setWorkspace(const QString& path, QString* error);
     void connectModel(const QUrl& baseUrl, const QByteArray& apiKey);
+    void connectEndpoint(const Endpoint& endpoint);  // local or online
     void disconnectModel();
     bool busy() const { return agent_ && agent_->busy(); }
 
@@ -38,8 +39,8 @@ private:
     void append(const QString& text);
     void update();
 
-    QUrl baseUrl_;
-    QByteArray apiKey_;
+    Endpoint endpoint_;
+    bool connected_ = false;
     std::unique_ptr<Workspace> workspace_;  // outlives agent_, which points at it
     std::unique_ptr<Agent> agent_;
     QLabel* folder_;

@@ -55,6 +55,22 @@ private slots:
         QCOMPARE(parseOptions({"forgestudio", "--download-model", "x"}).downloadModel, QString("x"));
         QVERIFY(!parseOptions({"forgestudio", "--download-model="}).error.isEmpty());
     }
+    void onlineOptions() {
+        const auto ok = parseOptions({"forgestudio", "--ask", "hi", "--provider", "gemini",
+                                      "--api-key-env", "KEY", "--model", "m"});
+        QVERIFY(ok.error.isEmpty());
+        QCOMPARE(ok.provider, QString("gemini"));
+        QCOMPARE(ok.apiKeyEnv, QString("KEY"));
+        QCOMPARE(ok.model, QString("m"));
+        QVERIFY(parseOptions({"forgestudio"}).provider.isEmpty());
+        // the key is never taken from the command line
+        QVERIFY(!parseOptions({"forgestudio", "--ask", "hi", "--provider", "claude"}).error.isEmpty());
+        QVERIFY(!parseOptions({"forgestudio", "--ask", "hi", "--provider", "x", "--api-key-env", "K"}).error.isEmpty());
+        QVERIFY(!parseOptions({"forgestudio", "--provider", "claude", "--api-key-env", "K"}).error.isEmpty());
+        QVERIFY(!parseOptions({"forgestudio", "--ask", "hi", "--provider", "custom", "--api-key-env", "K"}).error.isEmpty());
+        QVERIFY(parseOptions({"forgestudio", "--ask", "hi", "--provider", "custom", "--api-key-env", "K",
+                              "--chat-url", "https://x/chat/completions"}).error.isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(AppOptionsTest)

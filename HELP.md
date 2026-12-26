@@ -38,6 +38,18 @@ Models make mistakes. Keep a copy, or use Git, for anything you care about.
 - "Create hello.py that prints today's date."
 - "In hello.py, change the message to say good morning."
 
+## Online AI (if your computer is too slow)
+Press **Online AI…** (or **Computer too slow?** on the first screen) and choose Gemini, Claude, or
+Custom (any service that speaks the OpenAI chat format; Microsoft Copilot has no public API, so use
+Custom with another service). Paste your own API key and a model name, tick the privacy box, and press
+**Use this service**.
+- Your messages and the contents of any file the assistant reads are sent to that service.
+- The key is kept only if you tick **Remember my key**. It is saved in a private file in your
+  ForgeStudio settings folder, not in a system keychain.
+- Online mode is never restored on its own. Press **Use local model** to go back.
+- The model name can change; edit it if the service says it was not found.
+- Claude's OpenAI-compatible address is described by Anthropic as meant for testing.
+
 ## Limits
 - Without a separate graphics card the model runs on the processor. Answers can take minutes.
 - Files over 1 MB cannot be read, and the model sees large files a piece at a time.

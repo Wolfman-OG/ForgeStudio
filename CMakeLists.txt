@@ -15,6 +15,8 @@ add_library(forgestudio_core STATIC
     src/core/app_options.cpp
     src/core/chat_stream.cpp
     src/core/diff.cpp
+    src/core/endpoint.cpp
+    src/core/online_settings.cpp
     src/core/tools.cpp
     src/core/downloader.cpp
     src/core/manifest.cpp
@@ -33,6 +35,7 @@ add_library(forgestudio_ui STATIC
     src/ui/main_window.cpp
     src/ui/model_panel.cpp
     src/ui/models_dialog.cpp
+    src/ui/online_dialog.cpp
     src/ui/review_panel.cpp
     src/ui/server_panel.cpp
 )
@@ -83,6 +86,10 @@ if(BUILD_TESTING)
     add_executable(test_agent tests/test_agent.cpp)
     target_link_libraries(test_agent PRIVATE forgestudio_core Qt6::Test)
     add_test(NAME agent COMMAND test_agent)
+
+    add_executable(test_online tests/test_online.cpp)
+    target_link_libraries(test_online PRIVATE forgestudio_core Qt6::Test)
+    add_test(NAME online COMMAND test_online)
 
     add_executable(test_ui tests/test_ui.cpp)
     target_link_libraries(test_ui PRIVATE forgestudio_ui Qt6::Test)

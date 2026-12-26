@@ -27,6 +27,13 @@ Vulkan to CPU. The Vulkan build is used only with a separate graphics card. `for
 The window shows the detected hardware.
 `forgestudio --scan` prints it and saves `~/.local/share/forgestudio/hardware_baseline.json`.
 
+## Online AI option
+If the computer is too slow for a local model, the window can use Gemini, Claude or any
+OpenAI-compatible service with the user's own API key. HTTPS is required (plain http only for
+loopback), keys are never logged, and the user must consent per service. From a terminal:
+`MYKEY=... forgestudio --ask "text" --provider gemini --api-key-env MYKEY [--model NAME]`
+(`--provider custom` also needs `--chat-url`). Not yet tried against a real service.
+
 ## Requirements
 x86_64. Base: Ubuntu 22.04 and Linux Mint 21. CI also installs the same `.deb` on
 Ubuntu 24.04, Ubuntu 26.04 and Linux Mint 22.
