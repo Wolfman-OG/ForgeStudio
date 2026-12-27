@@ -1,8 +1,8 @@
 # ForgeStudio help
 
-ForgeStudio runs a language model on your own computer and lets it read and edit files in one
-folder you choose. Nothing you type is sent to an online service. The internet is used only to
-download `llama.cpp` and the model.
+ForgeStudio lets a language model read and edit files in one folder you choose. By default the
+model runs on your own computer, and the internet is used only to download `llama.cpp` and the
+model. You can switch to an online model, which is faster and usually more capable.
 
 ## Install
 Download the `.deb`, then double-click it, or run:
@@ -19,6 +19,24 @@ Ubuntu 22.04 and Linux Mint 21 or newer, on a 64-bit Intel or AMD computer.
    folder. Your home folder cannot be chosen.
 4. Type a request and press **Send** (or Ctrl+Enter).
 
+## Online models
+Press **Local / Online…**, choose **Online model**, pick a provider, paste your API key, press
+**Load list**, pick a model and press **OK**.
+
+| Provider | Get a key at | Cost |
+|---|---|---|
+| OpenRouter | openrouter.ai/keys | Models ending in `:free` cost nothing, with a daily limit |
+| Google Gemini | aistudio.google.com | Has a free tier; Google may use and review what you send on it |
+| OpenAI | platform.openai.com | Paid |
+| Anthropic | platform.claude.com | Paid |
+
+Limits and prices change; check the provider's site. **Other** takes any OpenAI-compatible
+address, including a server on this computer such as Jan (`http://127.0.0.1:1337/v1`).
+
+While online, what you type and **any file the model reads** are sent to the provider, including
+passwords or keys stored in those files. Choose a folder accordingly. Your API key is saved in
+`~/.local/share/forgestudio/online.json`, readable only by your user account.
+
 ## Changes to files
 The model may read any file in the chosen folder without asking. It can only change a file after
 you press **Approve change** on the diff. Lines starting with `-` are removed and `+` are added.
@@ -27,6 +45,8 @@ Codes such as `<U+202E>` are invisible characters; reject the change if you did 
 Models make mistakes. Keep a copy, or use Git, for anything you care about.
 
 ## Buttons
+The line above the message box shows what the model is doing and for how long.
+
 - **Stop** ends the current answer.
 - **New conversation** makes the model forget what was said. Use it when a conversation gets long.
 - **Stop model** frees the memory the model uses.

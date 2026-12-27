@@ -1,6 +1,7 @@
 #include "core/agent.hpp"
 
 #include <QJsonDocument>
+#include <QNetworkRequest>
 #include <QJsonObject>
 #include <QMetaMethod>
 #include <QNetworkProxy>
@@ -15,14 +16,18 @@ QJsonObject message(const char* role, const QString& content) {
 
 }  // namespace
 
-Agent::Agent(Workspace* workspace, QUrl baseUrl, QByteArray apiKey, QObject* parent)
-    : QObject(parent),
-      workspace_(workspace),
-      baseUrl_(std::move(baseUrl)),
-      apiKey_(std::move(apiKey)) {
-    network_.setProxy(QNetworkProxy::NoProxy);  // the server is local
+Agent::Agent(Workspace* workspace, Endpoint endpoint, QObject* parent)
+    : QObject(parent), workspace_(workspace), endpoint_(std::move(endpoint)) {
+    if (endpoint_.local() || isLoopback(endpoint_.base)) {
+        network_.setProxy(QNetworkProxy::NoProxy);
+    }
     reset();
 }
+
+Agent::Agent(Workspace* workspace, const QUrl& baseUrl, const QByteArray& apiKey, QObject* parent)
+    : Agent(workspace,
+            Endpoint{QStringLiteral("local"), QUrl(baseUrl.toString() + "/v1"), apiKey, {}},
+            parent) {}
 
 void Agent::reset() {
     if (busy_) {
@@ -54,15 +59,21 @@ void Agent::request() {
     }
     stream_ = {};
     errorBody_.clear();
-    QNetworkRequest request(QUrl(baseUrl_.toString() + "/v1/chat/completions"));
+    QNetworkRequest request(QUrl(endpoint_.base.toString() + "/chat/completions"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("Authorization", "Bearer " + apiKey_);
-    request.setTransferTimeout(15 * 60 * 1000);  // a CPU can take minutes to answer
-    const QJsonObject body{{"messages", messages_},
-                           {"tools", toolSchemas()},
-                           {"stream", true},
-                           {"max_tokens", 2048},
-                           {"chat_template_kwargs", QJsonObject{{"enable_thinking", false}}}};
+    prepareRequest(request, endpoint_);
+    // A slow CPU can take minutes to answer.
+    request.setTransferTimeout((endpoint_.local() ? 30 : 5) * 60 * 1000);
+    QJsonObject body{{"messages", messages_}, {"tools", toolSchemas()}, {"stream", true}};
+    if (endpoint_.local()) {
+        body.insert("max_tokens", 2048);
+        body.insert("return_progress", true);
+        body.insert("chat_template_kwargs", QJsonObject{{"enable_thinking", false}});
+    } else {
+        body.insert("model", endpoint_.model);
+        body.insert(endpoint_.provider == "openai" ? "max_completion_tokens" : "max_tokens", 8192);
+    }
+    emit activity(QStringLiteral("Waiting for the model"));
     reply_ = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
     connect(reply_, &QNetworkReply::readyRead, this, &Agent::readReply);
     connect(reply_, &QNetworkReply::finished, this, &Agent::replyFinished);
@@ -75,6 +86,13 @@ void Agent::readReply() {
         return;
     }
     const QString text = stream_.feed(reply_->readAll());
+    if (stream_.hasToolCalls()) {
+        emit activity(QStringLiteral("Preparing a file action"));
+    } else if (!text.isEmpty() || !stream_.content().isEmpty()) {
+        emit activity(QStringLiteral("Writing"));
+    } else if (stream_.promptPercent() >= 0 && stream_.promptPercent() < 100) {
+        emit activity(QStringLiteral("Reading your request, %1%").arg(stream_.promptPercent()));
+    }
     if (!text.isEmpty()) {
         emit textReceived(text);
     }
@@ -86,17 +104,14 @@ void Agent::replyFinished() {
     }
     const auto networkError = reply_->error();
     const QString networkText = reply_->errorString();
+    const int status = reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     reply_->deleteLater();
     reply_ = nullptr;
 
-    if (networkError != QNetworkReply::NoError || !stream_.error().isEmpty()) {
-        QString error = QJsonDocument::fromJson(errorBody_)
-                            .object()["error"]
-                            .toObject()["message"]
-                            .toString();
-        if (error.isEmpty()) {
-            error = stream_.error().isEmpty() ? networkText : stream_.error();
-        }
+    if (networkError != QNetworkReply::NoError || status != 200 || !stream_.error().isEmpty()) {
+        QString error = apiError(status, errorBody_,
+                                 stream_.error().isEmpty() ? networkText : stream_.error(),
+                                 endpoint_.apiKey);
         if (error.contains("context", Qt::CaseInsensitive)) {
             error += QStringLiteral("\nThe conversation is too long; start a new one.");
         }
@@ -112,6 +127,9 @@ void Agent::replyFinished() {
     QJsonObject assistant = message("assistant", stream_.content());
     if (!calls_.isEmpty()) {
         assistant.insert("tool_calls", calls_);
+    }
+    if (!stream_.reasoningDetails().isEmpty()) {
+        assistant.insert("reasoning_details", stream_.reasoningDetails());
     }
     messages_.append(assistant);
     if (calls_.isEmpty()) {

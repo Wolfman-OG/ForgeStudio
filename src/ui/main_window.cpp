@@ -4,6 +4,7 @@
 #include "ui/chat_panel.hpp"
 #include "ui/model_panel.hpp"
 #include "ui/models_dialog.hpp"
+#include "ui/online_dialog.hpp"
 #include "ui/server_panel.hpp"
 
 #include <QDialog>
@@ -12,6 +13,7 @@
 
 #include <QLabel>
 #include <QLocale>
+#include <QMessageBox>
 #include <QMetaObject>
 #include <QProgressBar>
 #include <QPushButton>
@@ -88,6 +90,16 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     header_ = new QHBoxLayout;
     header_->addStretch();
     header_->addWidget(modelsButton_);
+    onlineStatus_ = new QLabel(this);
+    onlineStatus_->setObjectName(QStringLiteral("onlineStatus"));
+    onlineStatus_->setTextFormat(Qt::PlainText);
+    onlineStatus_->setWordWrap(true);
+    onlineStatus_->hide();
+    header_->insertWidget(0, onlineStatus_, 1);
+    auto* onlineButton = new QPushButton(QStringLiteral("Local / Online…"), this);
+    onlineButton->setObjectName(QStringLiteral("onlineButton"));
+    header_->addWidget(onlineButton);
+    connect(onlineButton, &QPushButton::clicked, this, &MainWindow::showOnline);
     auto* help = new QPushButton(QStringLiteral("Help"), this);
     header_->addWidget(help);
     connect(help, &QPushButton::clicked, this, &MainWindow::showHelp);
@@ -103,6 +115,7 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
             [this] { pages_->setCurrentWidget(chat_); });
     connect(chat_, &ChatPanel::busyChanged, this, [this](bool busy) {
         modelsButton_->setEnabled(!busy);
+        findChild<QPushButton*>(QStringLiteral("onlineButton"))->setEnabled(!busy);
         if (!busy && switchWhenIdle_) {
             switchWhenIdle_ = false;
             QMetaObject::invokeMethod(this, &MainWindow::restartModel, Qt::QueuedConnection);
@@ -116,6 +129,7 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
 }
 
 void MainWindow::setUpRuntime(RuntimeInstaller* installer) {
+    runtime_ = installer;
     const auto begin = [this, installer] {
         busy_ = true;
         progress_->setRange(0, 0);  // unknown until the first bytes arrive
@@ -138,6 +152,7 @@ void MainWindow::setUpRuntime(RuntimeInstaller* installer) {
                 runtimeStatus_->setText(
                     ok ? QStringLiteral("llama.cpp is ready (%1 build)").arg(installer->variant())
                        : error);
+                runtimeReady_ = ok;
                 if (ok) {
                     vulkan_ = installer->variant() == QStringLiteral("vulkan");
                     offerModels();
@@ -150,20 +165,25 @@ void MainWindow::setUpRuntime(RuntimeInstaller* installer) {
             begin();
         }
     });
-    begin();
+    if (online_.enabled) {
+        useOnline();  // llama.cpp is set up only if the user switches to local
+    } else {
+        begin();
+    }
 }
 
 void MainWindow::setModels(const QList<ModelInfo>& models, ModelInstaller* installer,
                            const QString& dataDir) {
     models_ = models;
     dataDir_ = dataDir;
+    online_ = loadOnlineSettings(dataDir);
     modelPanel_ = new ModelPanel(installer, this);
     modelPanel_->hide();
     layout_->insertWidget(layout_->count() - 1, modelPanel_, 0, Qt::AlignHCenter);
 }
 
 void MainWindow::offerModels() {
-    if (modelPanel_ == nullptr) {
+    if (modelPanel_ == nullptr || online_.enabled) {
         return;
     }
     modelsButton_->show();
@@ -196,10 +216,15 @@ void MainWindow::setServer(ServerSupervisor* server) {
     serverPanel_ = new ServerPanel(server, dataDir_, this);
     serverPanel_->hide();
     header_->insertWidget(0, serverPanel_, 1);
-    connect(server, &ServerSupervisor::ready, this,
-            [this] { chat_->connectModel(server_->baseUrl(), server_->apiKey()); });
+    connect(server, &ServerSupervisor::ready, this, [this] {
+        if (!online_.enabled) {
+            chat_->connectModel(server_->baseUrl(), server_->apiKey());
+        }
+    });
     connect(server, &ServerSupervisor::stopped, this, [this] {
-        chat_->disconnectModel();
+        if (!online_.enabled) {
+            chat_->disconnectModel();
+        }
         if (restart_) {
             restart_ = false;
             QMetaObject::invokeMethod(this, &MainWindow::startModel, Qt::QueuedConnection);
@@ -217,7 +242,7 @@ void MainWindow::setServer(ServerSupervisor* server) {
 }
 
 void MainWindow::startModel() {
-    if (serverPanel_ != nullptr) {
+    if (serverPanel_ != nullptr && !online_.enabled) {
         pages_->setCurrentWidget(chat_);
         serverPanel_->show();
         serverPanel_->startServer();
@@ -247,6 +272,73 @@ void MainWindow::showHelp() {
     auto* layout = new QVBoxLayout(dialog);
     layout->addWidget(text);
     dialog->open();
+}
+
+void MainWindow::showOnline() {
+    auto* dialog = new OnlineDialog(online_, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        const OnlineSettings chosen = dialog->settings();
+        // Ask before anything can be sent somewhere new.
+        if (chosen.enabled && (!online_.enabled || online_.base() != chosen.base())) {
+            const auto answer = QMessageBox::warning(
+                this, QStringLiteral("Send to an online model?"),
+                QStringLiteral("Your requests, and any file the model reads in the chosen folder, "
+                               "will be sent to %1. That includes passwords or keys kept in those "
+                               "files. Files are still only changed after you approve.")
+                    .arg(QUrl(chosen.base()).host()),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (answer != QMessageBox::Yes) {
+                return;
+            }
+        }
+        const bool wasOnline = online_.enabled;
+        online_ = chosen;
+        if (!saveOnlineSettings(dataDir_, online_)) {
+            QMessageBox::warning(this, QStringLiteral("ForgeStudio"),
+                                 QStringLiteral("The settings could not be saved."));
+        }
+        if (online_.enabled) {
+            useOnline();
+        } else if (wasOnline) {
+            useLocal();
+        }
+    });
+    dialog->open();
+}
+
+void MainWindow::useOnline() {
+    restart_ = false;
+    switchWhenIdle_ = false;
+    chat_->connectModel(online_.endpoint());
+    if (server_ != nullptr) {
+        server_->stop();  // frees the memory the local model used
+        serverPanel_->hide();
+    }
+    modelsButton_->hide();
+    onlineStatus_->setText(QStringLiteral("ONLINE: %1 — what you type and files the model reads "
+                                          "are sent to %2")
+                               .arg(online_.model(), QUrl(online_.base()).host()));
+    onlineStatus_->show();
+    pages_->setCurrentWidget(chat_);
+}
+
+void MainWindow::useLocal() {
+    chat_->disconnectModel();
+    onlineStatus_->hide();
+    if (runtimeReady_) {
+        if (server_ != nullptr && server_->state() != ServerSupervisor::State::Stopped) {
+            restartModel();  // still shutting down from the switch to online
+        } else {
+            offerModels();
+        }
+        return;
+    }
+    pages_->setCurrentWidget(setupPage_);
+    if (runtime_ != nullptr && !busy_) {
+        button_->setText(QStringLiteral("Try again"));
+        button_->click();  // begins the llama.cpp setup
+    }
 }
 
 void MainWindow::showModels() {

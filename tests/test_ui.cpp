@@ -1,10 +1,14 @@
+#include <QComboBox>
 #include <QDir>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTest>
@@ -19,6 +23,7 @@
 #include "ui/chat_panel.hpp"
 #include "ui/main_window.hpp"
 #include "ui/models_dialog.hpp"
+#include "ui/online_dialog.hpp"
 
 using namespace forgestudio;
 
@@ -193,6 +198,131 @@ private slots:
         QCOMPARE(installedModel(data.path()), QString());
         QVERIFY(button(&window, "Download")->isVisibleTo(&window));
         dialog->close();
+    }
+
+    void keysStayPrivateAndWithTheirAddress() {
+        QTemporaryDir data;
+        OnlineSettings settings;
+        settings.enabled = true;
+        settings.keys.insert(settings.base(), "router-key");
+        settings.models.insert(settings.base(), "m");
+        QVERIFY(saveOnlineSettings(data.path(), settings));
+        QCOMPARE(QFile::permissions(data.filePath("online.json")) &
+                     (QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther),
+                 QFile::Permissions());
+        QCOMPARE(loadOnlineSettings(data.path()).key(), QString("router-key"));
+
+        OnlineDialog dialog(settings);
+        auto* provider = dialog.findChild<QComboBox*>("provider");
+        auto* key = dialog.findChild<QLineEdit*>("key");
+        QCOMPARE(key->text(), QString("router-key"));
+        provider->setCurrentIndex(provider->findData("openai"));
+        QCOMPARE(key->text(), QString());
+        provider->setCurrentIndex(provider->findData("custom"));
+        QCOMPARE(key->text(), QString());
+        // Editing a custom address drops the key saved for the old one.
+        settings.provider = "custom";
+        settings.customBase = "https://one.example/v1";
+        settings.keys.insert(settings.base(), "one-key");
+        OnlineDialog custom(settings);
+        auto* address = custom.findChild<QLineEdit*>("address");
+        auto* customKey = custom.findChild<QLineEdit*>("key");
+        QCOMPARE(customKey->text(), QString("one-key"));
+        address->setText("https://two.example/v1");
+        emit address->editingFinished();
+        QCOMPARE(customKey->text(), QString());
+
+        QString error;
+        QVERIFY(validBaseUrl("https://example.com/v1", &error));
+        QVERIFY(validBaseUrl("http://127.0.0.1:1337/v1", &error));
+        QVERIFY(!validBaseUrl("http://example.com/v1", &error));
+        QVERIFY(!validBaseUrl("https://user:pw@example.com/v1", &error));
+        QCOMPARE(parseModelNames("{\"data\":[{\"id\":\"models/b\"},{\"id\":\"a:free\"},"
+                                 "{\"id\":\"no\",\"supported_parameters\":[\"x\"]}]}"),
+                 QStringList({"a:free", "b"}));
+    }
+
+    void refusesTheFolderHoldingTheKey() {
+        const QString data =
+            QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        QVERIFY(QDir().mkpath(data + "/inside"));
+        ChatPanel panel;
+        QString error;
+        QVERIFY(!panel.setWorkspace(data, &error));
+        QVERIFY(!panel.setWorkspace(data + "/inside", &error));
+        QDir(data).removeRecursively();
+    }
+
+    // Online from a fresh install: no llama.cpp, no model, then back to local.
+    void windowUsesAnOnlineModel() {
+        FakeModel model;
+        model.replies = {say("from the internet")};
+        QTemporaryDir data;
+        HardwareProfile hardware;
+        hardware.arch = "none";  // makes the local setup fail at once, without a download
+        RuntimeSpec spec;
+        spec.tag = "test";
+        RuntimeInstaller runtime(spec, data.path());
+        ModelInstaller installer(data.path());
+        ServerSupervisor server;
+        MainWindow window(dir_.path(), hardware);
+        window.show();
+        window.setModels({}, &installer, data.path());
+        window.setServer(&server);
+        window.setUpRuntime(&runtime);
+
+        window.findChild<QPushButton*>("onlineButton")->click();
+        auto* dialog = window.findChildren<OnlineDialog*>().last();
+        dialog->findChild<QRadioButton*>("useOnline")->setChecked(true);
+        auto* provider = dialog->findChild<QComboBox*>("provider");
+        provider->setCurrentIndex(provider->findData("custom"));
+        dialog->findChild<QLineEdit*>("address")->setText(model.url().toString() + "/v1");
+        dialog->findChild<QComboBox*>("model")->setEditText("test-model");
+        QString warning;
+        QTimer::singleShot(100, &window, [&warning] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (box != nullptr) {
+                warning = box->text();
+                box->button(QMessageBox::Yes)->click();
+            }
+        });
+        dialog->accept();
+        QTRY_VERIFY(warning.contains("will be sent to 127.0.0.1"));
+        QTRY_VERIFY(window.findChild<QLabel*>("onlineStatus")->isVisible());
+
+        auto* input = window.findChild<QPlainTextEdit*>("input");
+        input->setPlainText("hi");
+        window.findChild<QPushButton*>("send")->click();
+        QVERIFY(window.findChild<QLabel*>("status")->isVisible());  // the working indicator
+        const QString shot = qEnvironmentVariable("FORGESTUDIO_SHOTS");
+        QTRY_VERIFY(window.findChild<QPlainTextEdit*>("transcript")
+                        ->toPlainText()
+                        .contains("from the internet"));
+        QVERIFY(!window.findChild<QLabel*>("status")->isVisible());
+        QCOMPARE(server.state(), ServerSupervisor::State::Stopped);
+        QVERIFY(loadOnlineSettings(data.path()).enabled);
+
+        if (!shot.isEmpty()) {
+            model.silent = true;
+            input->setPlainText("and again");
+            window.findChild<QPushButton*>("send")->click();
+            QTest::qWait(2200);
+            window.grab().save(shot + "/online.png");
+            OnlineSettings example;
+            example.enabled = true;
+            OnlineDialog preview(example);
+            preview.show();
+            preview.grab().save(shot + "/dialog.png");
+            window.findChild<QPushButton*>("send")->click();
+        }
+
+        window.findChild<QPushButton*>("onlineButton")->click();
+        dialog = window.findChildren<OnlineDialog*>().last();
+        dialog->findChild<QRadioButton*>("useLocal")->setChecked(true);
+        dialog->accept();
+        QVERIFY(!loadOnlineSettings(data.path()).enabled);
+        QVERIFY(!window.findChild<QLabel*>("onlineStatus")->isVisible());
+        QVERIFY(!window.findChild<QPushButton*>("send")->isEnabled());
     }
 
     void refusesHomeAndItsParents() {

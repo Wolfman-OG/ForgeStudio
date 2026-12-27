@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.9.0 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.10.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +19,7 @@ add_library(forgestudio_core STATIC
     src/core/downloader.cpp
     src/core/manifest.cpp
     src/core/models.cpp
+    src/core/provider.cpp
     src/core/server.cpp
     src/core/workspace.cpp
     src/core/runtime.cpp
@@ -33,6 +34,7 @@ add_library(forgestudio_ui STATIC
     src/ui/main_window.cpp
     src/ui/model_panel.cpp
     src/ui/models_dialog.cpp
+    src/ui/online_dialog.cpp
     src/ui/review_panel.cpp
     src/ui/server_panel.cpp
 )

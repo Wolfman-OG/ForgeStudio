@@ -10,6 +10,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QVBoxLayout>
 
 #include "core/diff.hpp"
@@ -29,6 +30,13 @@ QPlainTextEdit* readOnlyText(const char* name, const QString& placeholder, QWidg
 }  // namespace
 
 ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
+    privateDir_ = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    status_ = new QLabel(this);
+    status_->setObjectName(QStringLiteral("status"));
+    status_->setTextFormat(Qt::PlainText);
+    status_->hide();
+    timer_.setInterval(1000);
+    connect(&timer_, &QTimer::timeout, this, &ChatPanel::tick);
     folder_ = new QLabel(QStringLiteral("No folder chosen"), this);
     folder_->setTextFormat(Qt::PlainText);
     choose_ = new QPushButton(QStringLiteral("Choose folder…"), this);
@@ -63,6 +71,7 @@ ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     layout->addLayout(top);
     layout->addWidget(views, 1);
+    layout->addWidget(status_);
     layout->addLayout(bottom);
 
     connect(choose_, &QPushButton::clicked, this, &ChatPanel::chooseWorkspace);
@@ -82,6 +91,7 @@ ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
         if (agent_) {
             toolLog_->appendPlainText(approved ? QStringLiteral("  you approved")
                                                : QStringLiteral("  you rejected"));
+            showActivity(QStringLiteral("Working"));
             agent_->approve(approved);
         }
     });
@@ -102,6 +112,12 @@ bool ChatPanel::setWorkspace(const QString& path, QString* error) {
     if (!root.isEmpty() && (root == home || home.startsWith(prefix))) {
         *error = QStringLiteral(
             "Choose a project folder, not your home folder or one that contains it.");
+        return false;
+    }
+    const QString secret = QDir(privateDir_).canonicalPath();
+    if (!root.isEmpty() && !secret.isEmpty() &&
+        (root == secret || root.startsWith(secret + '/') || secret.startsWith(prefix))) {
+        *error = QStringLiteral("That folder holds ForgeStudio's own settings. Choose another.");
         return false;
     }
     auto workspace = std::make_unique<Workspace>(path);
@@ -132,13 +148,17 @@ void ChatPanel::chooseWorkspace() {
     }
 }
 
-void ChatPanel::connectModel(const QUrl& baseUrl, const QByteArray& apiKey) {
-    baseUrl_ = baseUrl;
-    apiKey_ = apiKey;
+void ChatPanel::connectModel(const Endpoint& endpoint) {
+    disconnectModel();
+    endpoint_ = endpoint;
     if (!transcript_->toPlainText().isEmpty()) {
-        append(QStringLiteral("\n— The model restarted; it has forgotten the above. —\n"));
+        append(QStringLiteral("\n— The model below has not seen the conversation above. —\n"));
     }
     createAgent();
+}
+
+void ChatPanel::connectModel(const QUrl& baseUrl, const QByteArray& apiKey) {
+    connectModel(Endpoint{QStringLiteral("local"), QUrl(baseUrl.toString() + "/v1"), apiKey, {}});
 }
 
 void ChatPanel::disconnectModel() {
@@ -146,7 +166,7 @@ void ChatPanel::disconnectModel() {
         agent_->cancel();  // updates the view through finished()
         agent_.reset();
     }
-    baseUrl_.clear();
+    endpoint_ = {};
     update();
 }
 
@@ -160,15 +180,17 @@ void ChatPanel::newConversation() {
 
 void ChatPanel::createAgent() {
     agent_.reset();
-    if (!workspace_ || baseUrl_.isEmpty()) {
+    if (!workspace_ || endpoint_.base.isEmpty()) {
         update();
         return;
     }
-    agent_ = std::make_unique<Agent>(workspace_.get(), baseUrl_, apiKey_);
+    agent_ = std::make_unique<Agent>(workspace_.get(), endpoint_);
+    connect(agent_.get(), &Agent::activity, this, &ChatPanel::showActivity);
     connect(agent_.get(), &Agent::textReceived, this, &ChatPanel::append);
     connect(agent_.get(), &Agent::toolStarted, this,
             [this](const QString& name, const QString& path) {
                 toolLog_->appendPlainText(visible(name + ' ' + path));
+                showActivity(QStringLiteral("Working with files"));
             });
     connect(agent_.get(), &Agent::toolFinished, this,
             [this](const QString&, bool ok, const QString& result) {
@@ -180,10 +202,13 @@ void ChatPanel::createAgent() {
             [this](const QString& path, const QString& before, const QString& after) {
                 toolLog_->hide();  // give the change room
                 review_->show(path, before, after);
+                showActivity(QStringLiteral("Waiting for you to approve or reject"));
             });
     connect(agent_.get(), &Agent::finished, this, [this](bool, const QString& error) {
         review_->hide();
         toolLog_->show();
+        timer_.stop();
+        status_->hide();
         if (!error.isEmpty()) {
             append(QStringLiteral("\n[%1]").arg(error));
         }
@@ -208,9 +233,25 @@ void ChatPanel::sendOrStop() {
     }
     input_->clear();
     append(QStringLiteral("\nYou: %1\n\n").arg(text));
+    elapsed_.start();
+    timer_.start();
     agent_->send(text);
     update();
     emit busyChanged(true);
+}
+
+void ChatPanel::showActivity(const QString& what) {
+    activity_ = what;
+    status_->show();
+    tick();
+}
+
+void ChatPanel::tick() {
+    const qint64 seconds = elapsed_.isValid() ? elapsed_.elapsed() / 1000 : 0;
+    status_->setText(QStringLiteral("%1… %2:%3")
+                         .arg(activity_)
+                         .arg(seconds / 60)
+                         .arg(seconds % 60, 2, 10, QLatin1Char('0')));
 }
 
 // Model output is plain text; it is never interpreted as markup.

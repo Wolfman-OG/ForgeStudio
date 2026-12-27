@@ -5,6 +5,7 @@
 
 #include "core/hardware.hpp"
 #include "core/models.hpp"
+#include "core/provider.hpp"
 #include "core/runtime.hpp"
 
 class QHBoxLayout;
@@ -41,6 +42,9 @@ private:
     void restartModel();
     void showModels();
     void showHelp();
+    void showOnline();
+    void useOnline();
+    void useLocal();
     void showDownloads();
 
     HardwareProfile hardware_;
@@ -59,6 +63,10 @@ private:
     QPushButton* modelsButton_ = nullptr;
     QPushButton* backButton_ = nullptr;
     bool vulkan_ = false;
+    OnlineSettings online_;  // online_.enabled says which model is in use
+    RuntimeInstaller* runtime_ = nullptr;
+    QLabel* onlineStatus_ = nullptr;
+    bool runtimeReady_ = false;
     bool restart_ = false;  // start again once the server has stopped
     bool switchWhenIdle_ = false;  // a new model arrived during an answer
     QList<ModelInfo> models_;

@@ -34,6 +34,11 @@ void ChatStream::line(const QByteArray& line, QString* text) {
         error_ = object["error"].toObject()["message"].toString("The server reported an error");
         return;
     }
+    const QJsonObject progress = object["prompt_progress"].toObject();
+    if (progress["total"].toDouble() > 0) {
+        percent_ = static_cast<int>(100 * progress["processed"].toDouble() /
+                                    progress["total"].toDouble());
+    }
     const QJsonObject choice = object["choices"].toArray().first().toObject();
     if (choice["finish_reason"].isString()) {
         finishReason_ = choice["finish_reason"].toString();
@@ -42,10 +47,22 @@ void ChatStream::line(const QByteArray& line, QString* text) {
     const QString piece = delta["content"].toString();
     content_ += piece;
     *text += piece;
+    for (const auto& value : delta["reasoning_details"].toArray()) {
+        reasoning_.append(value);
+    }
     for (const auto& value : delta["tool_calls"].toArray()) {
         const QJsonObject part = value.toObject();
         const QJsonObject function = part["function"].toObject();
-        Call& call = calls_[part["index"].toInt()];
+        // Some providers omit "index"; a new id then means a new call.
+        int index = part["index"].toInt();
+        if (!part.contains("index") && !calls_.isEmpty()) {
+            const QString id = part["id"].toString();
+            index = calls_.lastKey() + (!id.isEmpty() && id != calls_.last().id ? 1 : 0);
+        }
+        Call& call = calls_[index];
+        if (part["extra_content"].isObject()) {
+            call.extra = part["extra_content"].toObject();
+        }
         if (!part["id"].toString().isEmpty()) {
             call.id = part["id"].toString();
         }
@@ -63,10 +80,14 @@ QJsonArray ChatStream::toolCalls() const {
         const QString id =
             call.id.isEmpty() ? QStringLiteral("call_%1").arg(number) : call.id;
         ++number;
-        calls.append(QJsonObject{
+        QJsonObject entry{
             {"id", id},
             {"type", "function"},
-            {"function", QJsonObject{{"name", call.name}, {"arguments", call.arguments}}}});
+            {"function", QJsonObject{{"name", call.name}, {"arguments", call.arguments}}}};
+        if (!call.extra.isEmpty()) {
+            entry.insert("extra_content", call.extra);
+        }
+        calls.append(entry);
     }
     return calls;
 }

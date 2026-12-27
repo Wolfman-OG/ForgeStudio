@@ -150,6 +150,61 @@ private slots:
         QVERIFY(done.wait(10000));
         QVERIFY(done.last().at(0).toBool());
     }
+    void onlineRequest() {
+        FakeModel model;
+        // A call with provider data and no index, then the answer.
+        const QByteArray withData =
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"g1\","
+            "\"extra_content\":{\"google\":{\"thought_signature\":\"sig\"}},"
+            "\"function\":{\"name\":\"list_files\",\"arguments\":\"{}\"}}]},"
+            "\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
+        model.replies = {withData, say("ok")};
+        Workspace ws(dir_.path());
+        Agent agent(&ws, Endpoint{"gemini", QUrl(model.url().toString() + "/v1beta/openai"),
+                                  "secret-key", "some-model"});
+        QSignalSpy done(&agent, &Agent::finished);
+        agent.send("go");
+        QVERIFY(done.wait(10000));
+        QVERIFY2(done.first().at(0).toBool(), qPrintable(done.first().at(1).toString()));
+        QVERIFY(model.heads[0].startsWith("POST /v1beta/openai/chat/completions "));
+        QVERIFY(model.heads[0].contains("Bearer secret-key"));
+        const QJsonObject body = model.requests[0];
+        QCOMPARE(body["model"].toString(), QString("some-model"));
+        QVERIFY(!body.contains("chat_template_kwargs"));
+        QVERIFY(!body.contains("return_progress"));
+        const auto messages = model.requests[1]["messages"].toArray();
+        const auto call = messages[messages.size() - 2].toObject()["tool_calls"].toArray()[0];
+        QCOMPARE(call.toObject()["extra_content"]
+                     .toObject()["google"]
+                     .toObject()["thought_signature"]
+                     .toString(),
+                 QString("sig"));
+    }
+    void redirectsAreNotFollowedAndKeysNotShown() {
+        FakeModel other;
+        FakeModel model;
+        model.status = "307 Temporary Redirect\r\nLocation: " + other.url().toEncoded() + "/x";
+        model.replies = {""};
+        Workspace ws(dir_.path());
+        Agent agent(&ws, Endpoint{"custom", model.url(), "secret-key", "m"});
+        QSignalSpy done(&agent, &Agent::finished);
+        agent.send("go");
+        QVERIFY(done.wait(10000));
+        QVERIFY(!done.first().at(0).toBool());
+        QTest::qWait(100);
+        QCOMPARE(other.requests.size(), 0);
+        QVERIFY(!apiError(401, "{\"error\":{\"message\":\"bad secret-key\"}}", "x", "secret-key")
+                     .contains("secret-key"));
+        QVERIFY(apiError(429, "[{\"error\":{\"message\":\"slow down\"}}]", "x", "")
+                    .contains("slow down"));
+    }
+    void promptProgress() {
+        ChatStream stream;
+        stream.feed("data: {\"choices\":[{\"delta\":{\"content\":null}}],"
+                    "\"prompt_progress\":{\"total\":200,\"processed\":50}}\n");
+        QCOMPARE(stream.promptPercent(), 25);
+        QVERIFY(stream.content().isEmpty());
+    }
     void serverError() {
         FakeModel model;
         model.status = "400 Bad Request";

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QUrl>
 #include <QWidget>
 
@@ -23,6 +25,8 @@ public:
     ~ChatPanel() override;
 
     bool setWorkspace(const QString& path, QString* error);
+    void connectModel(const Endpoint& endpoint);
+    // The local llama-server at `baseUrl`.
     void connectModel(const QUrl& baseUrl, const QByteArray& apiKey);
     void disconnectModel();
     bool busy() const { return agent_ && agent_->busy(); }
@@ -37,9 +41,15 @@ private:
     void sendOrStop();
     void append(const QString& text);
     void update();
+    void showActivity(const QString& what);
+    void tick();
 
-    QUrl baseUrl_;
-    QByteArray apiKey_;
+    Endpoint endpoint_;  // base is empty when no model is connected
+    QString privateDir_;  // holds the API key; never a workspace
+    QString activity_;
+    QElapsedTimer elapsed_;
+    QTimer timer_;
+    QLabel* status_;
     std::unique_ptr<Workspace> workspace_;  // outlives agent_, which points at it
     std::unique_ptr<Agent> agent_;
     QLabel* folder_;
