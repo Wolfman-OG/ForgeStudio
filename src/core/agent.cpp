@@ -60,18 +60,34 @@ void Agent::request() {
         end(false, QStringLiteral("Stopped after %1 steps").arg(kMaxRounds));
         return;
     }
+    if (warm_ != nullptr) {
+        --rounds_;
+        pending_ = true;  // one request at a time, so that what was read is reused
+        emit activity(QStringLiteral("Getting the model ready"));
+        return;
+    }
     stream_ = {};
     errorBody_.clear();
-    QNetworkRequest request(QUrl(endpoint_.base.toString() + "/chat/completions"));
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    prepareRequest(request, endpoint_);
-    // A slow CPU can take minutes to answer.
-    request.setTransferTimeout((endpoint_.local() ? 30 : 5) * 60 * 1000);
-    QJsonArray tools = toolSchemas();
-    for (const auto& schema : programSchemas(programs_)) {
-        tools.append(schema);
+    emit activity(QStringLiteral("Waiting for the model"));
+    reply_ = post(requestBody(messages_));
+    connect(reply_, &QNetworkReply::readyRead, this, &Agent::readReply);
+    connect(reply_, &QNetworkReply::finished, this, &Agent::replyFinished);
+}
+
+QJsonObject Agent::requestBody(QJsonArray messages) const {
+    QJsonObject body{{"stream", true}};
+    if (tools_) {
+        QJsonArray tools = toolSchemas();
+        for (const auto& schema : programSchemas(programs_)) {
+            tools.append(schema);
+        }
+        body.insert("tools", tools);
+    } else {
+        messages.replace(0, message("system",
+                                    "You are a helpful assistant. You cannot see or change "
+                                    "files or run programs in this chat."));
     }
-    QJsonObject body{{"messages", messages_}, {"tools", tools}, {"stream", true}};
+    body.insert("messages", messages);
     if (endpoint_.local()) {
         body.insert("max_tokens", 2048);
         body.insert("return_progress", true);
@@ -80,10 +96,49 @@ void Agent::request() {
         body.insert("model", endpoint_.model);
         body.insert(endpoint_.provider == "openai" ? "max_completion_tokens" : "max_tokens", 8192);
     }
-    emit activity(QStringLiteral("Waiting for the model"));
-    reply_ = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    connect(reply_, &QNetworkReply::readyRead, this, &Agent::readReply);
-    connect(reply_, &QNetworkReply::finished, this, &Agent::replyFinished);
+    return body;
+}
+
+QNetworkReply* Agent::post(const QJsonObject& body) {
+    QNetworkRequest request(QUrl(endpoint_.base.toString() + "/chat/completions"));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    prepareRequest(request, endpoint_);
+    // A slow CPU can take minutes to answer.
+    request.setTransferTimeout((endpoint_.local() ? 30 : 5) * 60 * 1000);
+    return network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+}
+
+void Agent::warmUp() {
+    if (!endpoint_.local() || busy_) {
+        return;
+    }
+    if (warm_ != nullptr) {
+        warm_->disconnect(this);
+        warm_->abort();
+        warm_->deleteLater();
+    }
+    QJsonObject body = requestBody({messages_.first(), message("user", "Hi")});
+    body.insert("max_tokens", 1);
+    warmStream_ = {};
+    warm_ = post(body);
+    emit warmUpProgress(0);
+    connect(warm_, &QNetworkReply::readyRead, this, [this] {
+        warmStream_.feed(warm_->readAll());
+        const int percent = warmStream_.promptPercent();
+        if (percent >= 0 && !pending_) {
+            emit warmUpProgress(percent);
+        } else if (percent >= 0 && percent < 100) {
+            emit activity(QStringLiteral("Getting the model ready, %1%").arg(percent));
+        }
+    });
+    connect(warm_, &QNetworkReply::finished, this, [this] {
+        // A failure is not reported: the real question will show what is wrong.
+        std::exchange(warm_, nullptr)->deleteLater();
+        emit warmUpProgress(-1);
+        if (std::exchange(pending_, false) && busy_) {
+            request();
+        }
+    });
 }
 
 void Agent::readReply() {
@@ -166,6 +221,10 @@ void Agent::nextTool() {
     emit toolStarted(call.name, call.path);
     if (!busy_) {
         return;  // cancelled by a listener
+    }
+    if (!tools_) {
+        toolResult(QStringLiteral("Error: tools are not available in quick chat"), false);
+        return;
     }
     if (call.runsProgram()) {
         offerCommand(call);
@@ -339,6 +398,7 @@ void Agent::end(bool ok, const QString& error) {
         messages_.append(message("assistant", QStringLiteral("(stopped)")));
     }
     busy_ = false;
+    pending_ = false;
     ++turn_;
     emit finished(ok, error);
 }

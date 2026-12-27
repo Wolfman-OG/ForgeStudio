@@ -44,6 +44,16 @@ public:
     QList<QByteArray> heads;
     QByteArray status = "200 OK";
     bool silent = false;
+    QList<QJsonObject> warmUps;  // answered apart from the script
+    bool holdWarmUp = false;
+    QTcpSocket* held = nullptr;
+
+    static void send(QTcpSocket* socket, const QByteArray& status, const QByteArray& body) {
+        socket->write("HTTP/1.1 " + status +
+                      "\r\nContent-Type: text/event-stream\r\nContent-Length: " +
+                      QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        socket->disconnectFromHost();
+    }
 
     FakeModel() {
         listen(QHostAddress::LocalHost);
@@ -62,19 +72,25 @@ public:
                 if (buffer->size() < head + 4 + length) {
                     return;
                 }
-                heads << buffer->left(head);
-                requests << QJsonDocument::fromJson(buffer->mid(head + 4, length)).object();
+                const QByteArray top = buffer->left(head);
+                const QJsonObject request =
+                    QJsonDocument::fromJson(buffer->mid(head + 4, length)).object();
                 buffer->clear();
+                if (request["max_tokens"].toInt() == 1) {
+                    warmUps << request;
+                    if (holdWarmUp) {
+                        held = socket;
+                    } else {
+                        send(socket, "200 OK", say("."));
+                    }
+                    return;
+                }
+                heads << top;
+                requests << request;
                 if (silent) {
                     return;
                 }
-                const QByteArray body =
-                    replies.size() > 1 ? replies.takeFirst() : replies.value(0);
-                socket->write("HTTP/1.1 " + status +
-                              "\r\nContent-Type: text/event-stream\r\nContent-Length: " +
-                              QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" +
-                              body);
-                socket->disconnectFromHost();
+                send(socket, status, replies.size() > 1 ? replies.takeFirst() : replies.value(0));
             });
         });
     }

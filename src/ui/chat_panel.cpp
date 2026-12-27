@@ -88,7 +88,16 @@ ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
     bottom->addWidget(send_);
     auto* layout = new QVBoxLayout(this);
     layout->addLayout(top);
+    quickChat_ = new QCheckBox(
+        QStringLiteral("Quick chat: faster answers, but the model cannot read or change files"),
+        this);
+    quickChat_->setObjectName(QStringLiteral("quickChat"));
+    connect(quickChat_, &QCheckBox::toggled, this, [this] {
+        applyPrograms();
+        update();
+    });
     layout->addWidget(allowPrograms_);
+    layout->addWidget(quickChat_);
     layout->addWidget(views, 1);
     layout->addWidget(status_);
     layout->addLayout(bottom);
@@ -185,6 +194,7 @@ void ChatPanel::disconnectModel() {
         agent_->cancel();  // updates the view through finished()
         agent_.reset();
     }
+    status_->hide();
     endpoint_ = {};
     update();
 }
@@ -199,12 +209,21 @@ void ChatPanel::newConversation() {
 
 void ChatPanel::createAgent() {
     agent_.reset();
+    status_->hide();
     if (!workspace_ || endpoint_.base.isEmpty()) {
         update();
         return;
     }
     agent_ = std::make_unique<Agent>(workspace_.get(), endpoint_);
     connect(agent_.get(), &Agent::activity, this, &ChatPanel::showActivity);
+    connect(agent_.get(), &Agent::warmUpProgress, this, [this](int percent) {
+        if (busy()) {
+            return;  // the question's own status is showing
+        }
+        status_->setVisible(percent >= 0);
+        status_->setText(QStringLiteral("Getting the model ready… %1% (you can already type)")
+                             .arg(percent));
+    });
     connect(agent_.get(), &Agent::imageProduced, this, &ChatPanel::showImage);
     connect(agent_.get(), &Agent::commandRequested, this,
             [this](const QString& title, const QString& details) {
@@ -313,6 +332,8 @@ void ChatPanel::applyPrograms() {
     }
     if (agent_) {
         agent_->setPrograms(allowed ? programs_ : Programs(), {privateDir_});
+        agent_->setToolsEnabled(!quickChat_->isChecked());
+        agent_->warmUp();
     }
 }
 
@@ -387,7 +408,8 @@ void ChatPanel::update() {
     send_->setEnabled(working || (agent_ && !input_->toPlainText().trimmed().isEmpty()));
     choose_->setEnabled(!working);
     clear_->setEnabled(!working);
-    allowPrograms_->setEnabled(!working);
+    allowPrograms_->setEnabled(!working && !quickChat_->isChecked());
+    quickChat_->setEnabled(!working);
     QWidget::update();
     for (const char* name : {"openCode", "openBlender"}) {
         findChild<QPushButton*>(QLatin1String(name))->setEnabled(workspace_ != nullptr);

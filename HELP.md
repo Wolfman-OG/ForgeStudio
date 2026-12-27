@@ -54,6 +54,12 @@ files, are not supported.
 
 ![Browsing Hugging Face](help/hub.png)
 
+## Faster answers on your own computer
+A model running on the CPU takes a while to read ForgeStudio's instructions and tool
+descriptions before it answers. Once you choose a folder, it reads them ahead: the line above the
+message box says **Getting the model ready**. For questions that need no files, tick **Quick
+chat**, which leaves the tools out. A smaller model is faster too.
+
 ## Online models
 Press **Local / Online…**, choose **Online model**, pick a provider, paste your API key, press
 **Load list**, pick a model and press **OK**.
