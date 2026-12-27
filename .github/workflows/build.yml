@@ -13,6 +13,10 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Blender tests really ran
+        run: |
+          build/test_programs blenderMakesRendersAndExports buildsAndTestsWithCMake | tee programs.log
+          ! grep -q "^SKIP" programs.log
       - run: cpack -G DEB
         working-directory: build
       - name: Older package, for the upgrade test
