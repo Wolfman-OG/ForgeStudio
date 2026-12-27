@@ -216,6 +216,34 @@ private slots:
         QVERIFY(done.wait(10000));
         QVERIFY(done.first().at(1).toString().contains("too long"));
     }
+
+    void warmUpReadsAheadAndQuickChatSendsNoTools() {
+        QTemporaryDir dir;
+        Workspace workspace(dir.path());
+        FakeModel model;
+        model.replies << say("hello");
+        model.holdWarmUp = true;
+        Agent agent(&workspace, model.url(), "k");
+        QSignalSpy done(&agent, &Agent::finished);
+        agent.warmUp();
+        QTRY_COMPARE(model.warmUps.size(), 1);
+        agent.send("What are you?");  // waits its turn
+        QTest::qWait(100);
+        QCOMPARE(model.requests.size(), 0);
+        FakeModel::send(model.held, "200 OK", say("."));
+        QVERIFY(done.wait(5000));
+        QCOMPARE(model.requests.size(), 1);
+        // What was read ahead is exactly the start of the real request.
+        QCOMPARE(model.warmUps[0]["tools"], model.requests[0]["tools"]);
+        QCOMPARE(model.warmUps[0]["messages"][0], model.requests[0]["messages"][0]);
+        QVERIFY(!agent.history().at(1)["content"].toString().contains("Hi"));
+
+        agent.setToolsEnabled(false);
+        agent.send("Again");
+        QVERIFY(done.wait(5000));
+        QVERIFY(!model.requests[1].contains("tools"));
+        QVERIFY(model.requests[1]["messages"][0]["content"].toString().size() < 200);
+    }
 };
 
 QTEST_GUILESS_MAIN(AgentTest)

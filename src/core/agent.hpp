@@ -33,10 +33,17 @@ public:
     void reset();  // forget the conversation
     void approve(bool allowed);
     QJsonArray history() const { return messages_; }
+    // Off ("quick chat"): no tool descriptions are sent, so there is much less to read.
+    void setToolsEnabled(bool enabled) { tools_ = enabled; }
+    // Has a local model read the instructions and tools ahead of the first question, so that
+    // llama-server can reuse them. Does nothing for an online model, which may charge.
+    void warmUp();
+    bool warmingUp() const { return warm_ != nullptr; }
     // Offers the model these programs; none by default. They cannot see `hidden` folders.
     void setPrograms(const Programs& programs, const QStringList& hidden = {});
 
 signals:
+    void warmUpProgress(int percent);  // -1 when it is over
     void activity(const QString& what);  // what the model is doing, for a status line
     void textReceived(const QString& text);
     void toolStarted(const QString& name, const QString& path);
@@ -50,6 +57,8 @@ private:
     void offerCommand(const ToolCall& call);
     void commandFinished(int code, const QString& output);
     void request();
+    QJsonObject requestBody(QJsonArray messages) const;
+    QNetworkReply* post(const QJsonObject& body);
     void readReply();
     void replyFinished();
     void nextTool();
@@ -77,6 +86,10 @@ private:
     QString waitingBefore_;
     bool awaitingApproval_ = false;
     bool busy_ = false;
+    bool tools_ = true;
+    bool pending_ = false;  // a question is waiting for the warm-up to end
+    QNetworkReply* warm_ = nullptr;
+    ChatStream warmStream_;
 };
 
 }  // namespace forgestudio

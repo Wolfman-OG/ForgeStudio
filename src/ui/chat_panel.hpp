@@ -62,6 +62,7 @@ private:
     QTimer timer_;
     QLabel* status_;
     QCheckBox* allowPrograms_;
+    QCheckBox* quickChat_;
     QString blenderPath_;
     QString codePath_;
     Programs programs_;
