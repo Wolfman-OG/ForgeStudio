@@ -7,6 +7,7 @@
 #include "core/models.hpp"
 #include "core/provider.hpp"
 #include "core/runtime.hpp"
+#include "core/settings.hpp"
 
 class QHBoxLayout;
 class QLabel;
@@ -42,6 +43,8 @@ private:
     void restartModel();
     void showModels();
     void showHelp();
+    void showSettings();
+    void showAbout();
     void showOnline();
     void applyOnline(const OnlineSettings& chosen);
     void useOnline();
@@ -64,6 +67,7 @@ private:
     QPushButton* modelsButton_ = nullptr;
     QPushButton* backButton_ = nullptr;
     bool vulkan_ = false;
+    Settings settings_;
     OnlineSettings online_;  // online_.enabled says which model is in use
     RuntimeInstaller* runtime_ = nullptr;
     QLabel* onlineStatus_ = nullptr;

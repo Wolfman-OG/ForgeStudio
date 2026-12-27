@@ -7,6 +7,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QProcess>
 #include <QPlainTextEdit>
 #include <QPixmap>
 #include <QPushButton>
@@ -66,6 +67,14 @@ ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
     top->addWidget(folder_, 1);
     top->addWidget(choose_);
     top->addWidget(clear_);
+    auto* openCode = new QPushButton(QStringLiteral("Open in VS Code"), this);
+    openCode->setObjectName(QStringLiteral("openCode"));
+    auto* openBlender = new QPushButton(QStringLiteral("Open in Blender"), this);
+    openBlender->setObjectName(QStringLiteral("openBlender"));
+    top->addWidget(openCode);
+    top->addWidget(openBlender);
+    connect(openCode, &QPushButton::clicked, this, &ChatPanel::openInCode);
+    connect(openBlender, &QPushButton::clicked, this, &ChatPanel::openInBlender);
     auto* views = new QSplitter(Qt::Horizontal, this);
     views->addWidget(transcript_);
     views->addWidget(toolLog_);
@@ -253,10 +262,53 @@ void ChatPanel::setPrograms(const Programs& programs) {
     applyPrograms();
 }
 
+void ChatPanel::setConnections(const QString& blender, const QString& code) {
+    if (blender == blenderPath_ && code == codePath_) {
+        return;
+    }
+    blenderPath_ = blender;
+    codePath_ = code;
+    detected_ = false;
+    applyPrograms();
+}
+
+void ChatPanel::openInCode() {
+    if (workspace_) {
+        launch(findProgram(QStringLiteral("code"), codePath_), {workspace_->root()},
+               QStringLiteral("VS Code"));
+    }
+}
+
+void ChatPanel::openInBlender() {
+    if (!workspace_) {
+        return;
+    }
+    // The newest .blend file in the folder, with scripts inside it switched off.
+    QStringList arguments{QStringLiteral("--disable-autoexec")};
+    const auto files = QDir(workspace_->root())
+                           .entryInfoList({QStringLiteral("*.blend")},
+                                          QDir::Files | QDir::NoSymLinks, QDir::Time);
+    if (!files.isEmpty()) {
+        arguments << files.first().absoluteFilePath();
+    }
+    launch(findProgram(QStringLiteral("blender"), blenderPath_), arguments,
+           QStringLiteral("Blender"));
+}
+
+void ChatPanel::launch(const QString& program, const QStringList& arguments,
+                       const QString& name) {
+    if (program.isEmpty() ||
+        !QProcess::startDetached(program, arguments, workspace_->root())) {
+        QMessageBox::warning(
+            this, QStringLiteral("ForgeStudio"),
+            QStringLiteral("%1 could not be started. Check Settings > Connections.").arg(name));
+    }
+}
+
 void ChatPanel::applyPrograms() {
     const bool allowed = allowPrograms_->isChecked();
     if (allowed && !detected_) {
-        programs_ = detectPrograms();
+        programs_ = detectPrograms(blenderPath_, codePath_);
         detected_ = true;
     }
     if (agent_) {
@@ -337,6 +389,9 @@ void ChatPanel::update() {
     clear_->setEnabled(!working);
     allowPrograms_->setEnabled(!working);
     QWidget::update();
+    for (const char* name : {"openCode", "openBlender"}) {
+        findChild<QPushButton*>(QLatin1String(name))->setEnabled(workspace_ != nullptr);
+    }
 }
 
 }  // namespace forgestudio

@@ -1,4 +1,5 @@
 #include <QComboBox>
+#include <QAction>
 #include <QCheckBox>
 #include <QDir>
 #include <QLabel>
@@ -8,9 +9,11 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QRadioButton>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTest>
@@ -26,6 +29,8 @@
 #include "ui/main_window.hpp"
 #include "ui/models_dialog.hpp"
 #include "ui/online_dialog.hpp"
+#include "ui/settings_dialog.hpp"
+#include "ui/theme.hpp"
 
 using namespace forgestudio;
 
@@ -209,9 +214,24 @@ private slots:
             const auto dialogs = window.findChildren<ModelsDialog*>();
             return dialogs.isEmpty() ? nullptr : dialogs.last();
         };
-        button(&window, "Help")->click();
+        window.findChild<QAction*>("guide")->trigger();
         auto* help = window.findChild<QTextBrowser*>("help");
         QVERIFY(help != nullptr);
+        // Every screenshot the guide names is built in.
+        QFile guide(":/HELP.md");
+        QVERIFY(guide.open(QIODevice::ReadOnly));
+        QRegularExpressionMatchIterator images =
+            QRegularExpression("!\\[[^\\]]*\\]\\(([^)]+)\\)")
+                .globalMatch(QString::fromUtf8(guide.readAll()));
+        int count = 0;
+        for (; images.hasNext(); ++count) {
+            const QString name = images.next().captured(1);
+            QVERIFY2(!QImage(":/" + name).isNull(), qPrintable(name));
+        }
+        QCOMPARE(count, 6);
+        if (!qEnvironmentVariable("FORGESTUDIO_SHOTS").isEmpty()) {
+            help->window()->grab().save(qEnvironmentVariable("FORGESTUDIO_SHOTS") + "/guide.png");
+        }
         help->window()->close();
         answerFrom("one");
         const QString shot = qEnvironmentVariable("FORGESTUDIO_SHOTS");
@@ -364,6 +384,81 @@ private slots:
         QVERIFY(!loadOnlineSettings(data.path()).enabled);
         QVERIFY(!window.findChild<QLabel*>("onlineStatus")->isVisible());
         QVERIFY(!window.findChild<QPushButton*>("send")->isEnabled());
+    }
+
+    void settingsSaveThemeAndConnections() {
+        QTemporaryDir data;
+        ModelInstaller installer(data.path());
+        HardwareProfile hardware;
+        const QString shot = qEnvironmentVariable("FORGESTUDIO_SHOTS");
+        const QString fake = data.filePath("blender");
+        {
+            QFile f(fake);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#!/bin/sh\necho 'Blender 9.9'\n");
+        }
+        QVERIFY(QFile::setPermissions(fake, QFile::ReadOwner | QFile::WriteOwner |
+                                                QFile::ExeOwner));
+        MainWindow window(dir_.path(), hardware);
+        window.setModels({}, &installer, data.path());
+        window.show();
+        auto* open = window.findChild<QAction*>("preferences");
+        open->trigger();
+        auto* dialog = window.findChildren<SettingsDialog*>().last();
+        dialog->findChild<QLineEdit*>("blenderPath")->setText("/no/such/program");
+        QCOMPARE(dialog->findChild<QLabel*>("blenderState")->text(), QString("Not found"));
+        dialog->findChild<QLineEdit*>("blenderPath")->setText(fake);
+        dialog->findChild<QPushButton*>("blenderTest")->click();
+        QTRY_VERIFY(dialog->findChild<QLabel*>("blenderState")->text().startsWith(
+            "Works: Blender 9.9"));
+        auto* theme = dialog->findChild<QComboBox*>("theme");
+        theme->setCurrentIndex(theme->findData("dark"));
+        dialog->accept();
+        QCOMPARE(loadSettings(data.path()).theme, QString("dark"));
+        QCOMPARE(loadSettings(data.path()).blender, fake);
+        QVERIFY(QApplication::palette().color(QPalette::Window).lightness() < 128);
+        if (!shot.isEmpty()) {
+            QTest::qWait(200);
+            window.grab().save(shot + "/dark.png");
+            ChatPanel darkChat;
+            darkChat.resize(900, 400);
+            darkChat.show();
+            QTest::qWait(100);
+            darkChat.grab().save(shot + "/darkchat.png");
+            applyTheme("light");
+            SettingsDialog preview(Settings{}, "Now using a model on this computer.");
+            preview.show();
+            preview.findChild<QTabWidget*>("tabs")->setCurrentIndex(2);
+            preview.grab().save(shot + "/settings.png");
+            preview.findChild<QTabWidget*>("tabs")->setCurrentIndex(0);
+            preview.grab().save(shot + "/appearance.png");
+        }
+        applyTheme("system");
+    }
+
+    void openButtonsStartTheChosenProgramsInTheFolder() {
+        QTemporaryDir tools;
+        const QString fake = tools.filePath("program");
+        {
+            QFile f(fake);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/log\"\n");
+        }
+        QVERIFY(QFile::setPermissions(fake, QFile::ReadOwner | QFile::WriteOwner |
+                                                QFile::ExeOwner));
+        ChatPanel panel;
+        QVERIFY(!panel.findChild<QPushButton*>("openCode")->isEnabled());  // no folder yet
+        QString error;
+        QVERIFY(panel.setWorkspace(dir_.path(), &error));
+        panel.setConnections(fake, fake);
+        const auto logged = [&tools] {
+            QFile f(tools.filePath("log"));
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        panel.findChild<QPushButton*>("openCode")->click();
+        QTRY_VERIFY(logged().contains(dir_.path()));
+        panel.findChild<QPushButton*>("openBlender")->click();
+        QTRY_VERIFY(logged().contains("--disable-autoexec"));
     }
 
     void refusesHomeAndItsParents() {

@@ -239,42 +239,35 @@ bool planBlender(const Workspace& workspace, const ToolCall& call, const Program
     return true;
 }
 
-bool planVsCode(const Workspace& workspace, const ToolCall& call, const Programs& p,
+bool planVsCode(const Workspace&, const ToolCall& call, const Programs& p,
                 Command* command, QString* error) {
     if (missing(p.code, "VS Code", error)) return false;
     command->program = p.code;
     command->sandbox = false;  // it has to talk to the running editor
     const QString action = call.arguments["action"].toString();
-    if (action == "open") {
-        const QString path = call.arguments["path"].toString();
-        QString absolute = workspace.root();
-        if (!path.isEmpty() && path != "." &&
-            !inside(workspace, path, {}, true, &absolute, error)) {
-            return false;
-        }
-        command->arguments = {absolute};
-        command->title = QStringLiteral("The model wants to open %1 in VS Code")
-                             .arg(path.isEmpty() ? QStringLiteral("the project") : path);
-    } else if (action == "install_extension") {
-        const QString extension = call.arguments["extension"].toString();
-        if (!allowedExtensions().contains(extension)) {
-            *error = QStringLiteral("Only these extensions may be installed: %1")
-                         .arg(allowedExtensions().join(", "));
-            return false;
-        }
-        command->arguments = {"--install-extension", extension};
-        command->title =
-            QStringLiteral("The model wants to install the VS Code extension %1").arg(extension);
-    } else {
-        *error = QStringLiteral("The action must be open or install_extension");
+    const QString extension = call.arguments["extension"].toString();
+    if (action != "install_extension" || !allowedExtensions().contains(extension)) {
+        *error = QStringLiteral("Only these extensions may be installed: %1")
+                     .arg(allowedExtensions().join(", "));
         return false;
     }
+    command->arguments = {"--install-extension", extension};
+    command->title =
+        QStringLiteral("The model wants to install the VS Code extension %1").arg(extension);
     return true;
 }
 
 }  // namespace
 
-Programs detectPrograms() {
+QString findProgram(const QString& command, const QString& chosen) {
+    if (chosen.isEmpty()) {
+        return find(command.toLatin1().constData());
+    }
+    const QFileInfo info(chosen);
+    return info.isAbsolute() && info.isFile() && info.isExecutable() ? chosen : QString();
+}
+
+Programs detectPrograms(const QString& blender, const QString& code) {
     Programs p;
     p.cmake = find("cmake");
     p.ctest = find("ctest");
@@ -282,8 +275,8 @@ Programs detectPrograms() {
     p.dotnet = find("dotnet");
     p.npm = find("npm");
     p.python = find("python3");
-    p.blender = find("blender");
-    p.code = find("code");
+    p.blender = findProgram(QStringLiteral("blender"), blender);
+    p.code = findProgram(QStringLiteral("code"), code);
     const QString bwrap = find("bwrap");
     p.bwrap = CommandRunner::sandboxWorks(bwrap) ? bwrap : QString();
     if (!p.python.isEmpty()) {
@@ -330,11 +323,10 @@ QJsonArray programSchemas(const Programs& p) {
     }
     if (!p.code.isEmpty()) {
         schemas.append(function(
-            "vscode", "Open a file or the project in VS Code, or install an allowed extension.",
-            {{"action", choice({"open", "install_extension"})},
-             {"path", text("File to open")},
+            "vscode", "Install an allowed VS Code extension. Edit files with the file tools.",
+            {{"action", choice({"install_extension"})},
              {"extension", choice(allowedExtensions())}},
-            {"action"}));
+            {"action", "extension"}));
     }
     return schemas;
 }

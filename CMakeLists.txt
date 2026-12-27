@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.11.1 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.12.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,6 +23,7 @@ add_library(forgestudio_core STATIC
     src/core/provider.cpp
     src/core/runner.cpp
     src/core/server.cpp
+    src/core/settings.cpp
     src/core/workspace.cpp
     src/core/runtime.cpp
     src/core/gpu_vulkan.cpp
@@ -39,8 +40,11 @@ add_library(forgestudio_ui STATIC
     src/ui/online_dialog.cpp
     src/ui/review_panel.cpp
     src/ui/server_panel.cpp
+    src/ui/settings_dialog.cpp
+    src/ui/theme.cpp
 )
 target_link_libraries(forgestudio_ui PUBLIC forgestudio_core Qt6::Widgets)
+file(GLOB help_images CONFIGURE_DEPENDS RELATIVE ${PROJECT_SOURCE_DIR} help/*.png)
 
 add_executable(forgestudio
     src/main.cpp
@@ -48,7 +52,7 @@ add_executable(forgestudio
 )
 qt_add_resources(forgestudio "config"
     PREFIX "/"
-    FILES config/llama_runtime.json config/models.json HELP.md
+    FILES config/llama_runtime.json config/models.json HELP.md ${help_images}
 )
 target_link_libraries(forgestudio PRIVATE forgestudio_ui)
 target_compile_definitions(forgestudio PRIVATE FORGESTUDIO_VERSION="${PROJECT_VERSION}")
@@ -94,6 +98,7 @@ if(BUILD_TESTING)
 
     add_executable(test_ui tests/test_ui.cpp)
     target_link_libraries(test_ui PRIVATE forgestudio_ui Qt6::Test)
+    qt_add_resources(test_ui "guide" PREFIX "/" FILES HELP.md ${help_images})
     target_compile_definitions(test_ui PRIVATE SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     add_test(NAME ui COMMAND test_ui)
     set_tests_properties(ui PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
@@ -108,5 +113,6 @@ if(UNIX AND NOT APPLE)
             DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
     install(FILES LICENSE README.md HELP.md
             DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/forgestudio)
+    install(DIRECTORY help DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/forgestudio)
     include(packaging/linux/CPackLinux.cmake)
 endif()
