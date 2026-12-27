@@ -2,7 +2,7 @@
 
 Local AI coding workspace built on `llama.cpp`, written in C++20 with Qt 6.
 
-Current state: 0.13.0, a pre-release, with optional online models, build tools and Blender. It has not yet been run with a real model on real
+Current state: 0.14.0, a pre-release, with optional online models, build tools and Blender. It has not yet been run with a real model on real
 hardware. See [HELP.md](HELP.md) to install and use it.
 
 From a terminal: `forgestudio --workspace <dir> --ask "What is in this folder?"`. Files are

@@ -1,6 +1,9 @@
 #include "core/programs.hpp"
 
+#include "core/locate.hpp"
+
 #include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -49,11 +52,8 @@ else:
 )";
 
 QString find(const char* name) {
-    const QString path = QStandardPaths::findExecutable(QLatin1String(name));
-    // Desktop launchers may not have /snap/bin on the path.
-    return path.isEmpty()
-               ? QStandardPaths::findExecutable(QLatin1String(name), {"/snap/bin"})
-               : path;
+    const QStringList found = findAllPrograms(QString::fromLatin1(name));
+    return found.isEmpty() ? QString() : found.first();
 }
 
 QJsonObject function(const char* name, const QString& description, const QJsonObject& properties,
@@ -244,6 +244,7 @@ bool planVsCode(const Workspace&, const ToolCall& call, const Programs& p,
     if (missing(p.code, "VS Code", error)) return false;
     command->program = p.code;
     command->sandbox = false;  // it has to talk to the running editor
+    command->session = true;
     const QString action = call.arguments["action"].toString();
     const QString extension = call.arguments["extension"].toString();
     if (action != "install_extension" || !allowedExtensions().contains(extension)) {
@@ -263,15 +264,18 @@ QString findProgram(const QString& command, const QString& chosen) {
     if (chosen.isEmpty()) {
         return find(command.toLatin1().constData());
     }
-    const QFileInfo info(chosen);
-    return info.isAbsolute() && info.isFile() && info.isExecutable() ? chosen : QString();
+    const QString path =
+        chosen.startsWith("~/") ? QDir::homePath() + chosen.mid(1) : chosen;
+    const QFileInfo info(path);
+    return info.isAbsolute() && info.isFile() && info.isExecutable() ? path : QString();
 }
 
 Command blenderCheck(const QString& blender, const QString& folder) {
     Command command;
     command.program = blender;
     command.folder = folder;
-    command.sandbox = !blender.startsWith("/snap/");
+    command.sandbox = !isPackagedApp(blender);
+    command.session = !command.sandbox;
     command.arguments = {
         "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
         "--python-expr",
@@ -357,9 +361,10 @@ bool planCommand(const Workspace& workspace, const ToolCall& call, const Program
     if (!ok) {
         return false;
     }
-    // A snap cannot start inside another sandbox.
-    if (command->program.startsWith("/snap/")) {
+    // Snap and Flatpak apps cannot start inside another sandbox, and need the desktop session.
+    if (isPackagedApp(command->program)) {
         command->sandbox = false;
+        command->session = true;
     }
     QStringList shown{command->program};
     for (const QString& argument : command->arguments) {

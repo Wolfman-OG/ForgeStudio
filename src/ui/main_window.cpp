@@ -11,6 +11,7 @@
 #include "ui/theme.hpp"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QFileInfo>
@@ -108,11 +109,44 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     onlineButton->setObjectName(QStringLiteral("onlineButton"));
     header_->addWidget(onlineButton);
     connect(onlineButton, &QPushButton::clicked, this, &MainWindow::showOnline);
+    auto* fileMenu = menuBar()->addMenu(QStringLiteral("&File"));
+    fileMenu->addAction(QStringLiteral("&Open folder…"), this, [this] {
+        if (!chat_->busy()) {
+            chat_->chooseWorkspace();
+        }
+    })->setShortcut(QKeySequence::Open);
+    fileMenu->addAction(QStringLiteral("&New conversation"), this, [this] {
+        if (!chat_->busy()) {
+            chat_->newConversation();
+        }
+    })->setShortcut(QKeySequence::New);
+    fileMenu->addSeparator();
+    auto* exit = fileMenu->addAction(QStringLiteral("E&xit"), this, &QWidget::close);
+    exit->setObjectName(QStringLiteral("exit"));
+    exit->setShortcut(QKeySequence(QStringLiteral("Ctrl+Q")));
     auto* settingsMenu = menuBar()->addMenu(QStringLiteral("&Settings"));
     auto* preferences = settingsMenu->addAction(QStringLiteral("&Preferences…"), this,
                                                 &MainWindow::showSettings);
     preferences->setObjectName(QStringLiteral("preferences"));
     preferences->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
+    auto* themeMenu = menuBar()->addMenu(QStringLiteral("&Theme"));
+    themes_ = new QActionGroup(this);
+    for (const auto& [label, theme] :
+         {std::pair{"Same as my &desktop", "system"}, {"&Light", "light"}, {"D&ark", "dark"}}) {
+        auto* action = themeMenu->addAction(QString::fromLatin1(label));
+        action->setData(QString::fromLatin1(theme));
+        action->setObjectName(QStringLiteral("theme-") + QString::fromLatin1(theme));
+        action->setCheckable(true);
+        themes_->addAction(action);
+    }
+    connect(themes_, &QActionGroup::triggered, this, [this](QAction* action) {
+        settings_.theme = action->data().toString();
+        applyTheme(settings_.theme);
+        if (!dataDir_.isEmpty() && !saveSettings(dataDir_, settings_)) {
+            QMessageBox::warning(this, QStringLiteral("ForgeStudio"),
+                                 QStringLiteral("The settings could not be saved."));
+        }
+    });
     auto* helpMenu = menuBar()->addMenu(QStringLiteral("&Help"));
     auto* guide = helpMenu->addAction(QStringLiteral("&How-to guide"), this,
                                       &MainWindow::showHelp);
@@ -196,6 +230,9 @@ void MainWindow::setModels(const QList<ModelInfo>& models, ModelInstaller* insta
     online_ = loadOnlineSettings(dataDir);
     settings_ = loadSettings(dataDir);
     applyTheme(settings_.theme);
+    for (QAction* action : themes_->actions()) {
+        action->setChecked(action->data().toString() == settings_.theme);
+    }
     chat_->setConnections(settings_.blender, settings_.code);
     modelPanel_ = new ModelPanel(installer, this);
     modelPanel_->hide();
@@ -362,8 +399,9 @@ void MainWindow::showSettings() {
     dialog->findChild<QPushButton*>(QStringLiteral("localModels"))
         ->setEnabled(!online_.enabled && !modelsButton_->isHidden());
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        const QString theme = settings_.theme;
         settings_ = dialog->settings();
-        applyTheme(settings_.theme);
+        settings_.theme = theme;  // the Theme menu owns it
         chat_->setConnections(settings_.blender, settings_.code);
         if (!saveSettings(dataDir_, settings_)) {
             QMessageBox::warning(this, QStringLiteral("ForgeStudio"),

@@ -233,7 +233,7 @@ private slots:
             const QString name = images.next().captured(1);
             QVERIFY2(!QImage(":/" + name).isNull(), qPrintable(name));
         }
-        QCOMPARE(count, 7);
+        QCOMPARE(count, 6);
         if (!qEnvironmentVariable("FORGESTUDIO_SHOTS").isEmpty()) {
             help->window()->grab().save(qEnvironmentVariable("FORGESTUDIO_SHOTS") + "/guide.png");
         }
@@ -417,9 +417,8 @@ private slots:
         dialog->findChild<QPushButton*>("blenderTest")->click();
         QTRY_VERIFY(dialog->findChild<QLabel*>("blenderState")->text().startsWith(
             "Works: Blender created a test file"));
-        auto* theme = dialog->findChild<QComboBox*>("theme");
-        theme->setCurrentIndex(theme->findData("dark"));
-        dialog->accept();
+        window.findChild<QAction*>("theme-dark")->trigger();
+        dialog->accept();  // settings made before the theme was changed must not undo it
         QCOMPARE(loadSettings(data.path()).theme, QString("dark"));
         QCOMPARE(loadSettings(data.path()).blender, fake);
         QVERIFY(QApplication::palette().color(QPalette::Window).lightness() < 128);
@@ -434,11 +433,26 @@ private slots:
             applyTheme("light");
             SettingsDialog preview(Settings{}, "Now using a model on this computer.");
             preview.show();
-            preview.findChild<QTabWidget*>("tabs")->setCurrentIndex(2);
+            preview.findChild<QTabWidget*>("tabs")->setCurrentIndex(1);
             preview.grab().save(shot + "/settings.png");
-            preview.findChild<QTabWidget*>("tabs")->setCurrentIndex(0);
-            preview.grab().save(shot + "/appearance.png");
         }
+        // Light colours a desktop theme keeps for one kind of widget do not show through.
+        QApplication::setPalette(QPalette(Qt::white), "QLabel");
+        window.findChild<QAction*>("theme-dark")->trigger();
+        QLabel label;
+        label.ensurePolished();
+        QVERIFY(label.palette().color(QPalette::Window).lightness() < 128);
+        // The dialog opened again shows the same theme, and colours taken away come back.
+        open->trigger();
+        auto* again = window.findChildren<SettingsDialog*>().last();
+        QCOMPARE(again->settings().theme, QString("dark"));
+        QApplication::setPalette(QPalette(Qt::white));
+        QTRY_VERIFY(QApplication::palette().color(QPalette::Window).lightness() < 128);
+        again->accept();
+        QCOMPARE(loadSettings(data.path()).theme, QString("dark"));
+        QVERIFY(window.findChild<QAction*>("theme-dark")->isChecked());
+        window.findChild<QAction*>("exit")->trigger();
+        QVERIFY(!window.isVisible());
         applyTheme("system");
     }
 

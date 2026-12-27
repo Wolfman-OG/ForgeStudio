@@ -107,8 +107,9 @@ void CommandRunner::start(const Command& command, const QString& bwrap, const QS
                                            QRegularExpression::CaseInsensitiveOption);
     for (const QString& name : environment.keys()) {
         // Also the desktop's message bus and display.
-        if (name.contains(secret) || name.startsWith("DBUS_") || name == "DISPLAY" ||
-            name == "WAYLAND_DISPLAY" || name == "XDG_RUNTIME_DIR") {
+        const bool desktop = name.startsWith("DBUS_") || name == "DISPLAY" ||
+                             name == "WAYLAND_DISPLAY" || name == "XDG_RUNTIME_DIR";
+        if (name.contains(secret) || (desktop && !command.session)) {
             environment.remove(name);
         }
     }

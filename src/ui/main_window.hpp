@@ -10,6 +10,7 @@
 #include "core/settings.hpp"
 
 class QHBoxLayout;
+class QActionGroup;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -70,6 +71,7 @@ private:
     QPushButton* backButton_ = nullptr;
     bool vulkan_ = false;
     Settings settings_;
+    QActionGroup* themes_ = nullptr;
     OnlineSettings online_;  // online_.enabled says which model is in use
     RuntimeInstaller* runtime_ = nullptr;
     QLabel* onlineStatus_ = nullptr;

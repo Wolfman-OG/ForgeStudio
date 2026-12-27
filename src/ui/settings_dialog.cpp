@@ -1,5 +1,6 @@
 #include "ui/settings_dialog.hpp"
 
+#include "core/locate.hpp"
 #include "core/programs.hpp"
 
 #include <QComboBox>
@@ -25,22 +26,11 @@ namespace forgestudio {
 
 SettingsDialog::SettingsDialog(const Settings& settings, const QString& modelSummary,
                                QWidget* parent)
-    : QDialog(parent) {
+    : QDialog(parent), theme_(settings.theme) {
     setWindowTitle(QStringLiteral("Settings"));
     resize(640, 420);
     auto* tabs = new QTabWidget(this);
     tabs->setObjectName(QStringLiteral("tabs"));
-
-    auto* appearance = new QWidget(tabs);
-    auto* form = new QFormLayout(appearance);
-    theme_ = new QComboBox(appearance);
-    theme_->setObjectName(QStringLiteral("theme"));
-    theme_->addItem(QStringLiteral("Same as my desktop"), QStringLiteral("system"));
-    theme_->addItem(QStringLiteral("Light"), QStringLiteral("light"));
-    theme_->addItem(QStringLiteral("Dark"), QStringLiteral("dark"));
-    theme_->setCurrentIndex(theme_->findData(settings.theme));
-    form->addRow(QStringLiteral("Theme:"), theme_);
-    tabs->addTab(appearance, QStringLiteral("Appearance"));
 
     auto* models = new QWidget(tabs);
     auto* modelLayout = new QVBoxLayout(models);
@@ -91,7 +81,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, const QString& modelSum
 
 Settings SettingsDialog::settings() const {
     Settings settings;
-    settings.theme = theme_->currentData().toString();
+    settings.theme = theme_;
     settings.blender = blender_.path->text().trimmed();
     settings.code = code_.path->text().trimmed();
     return settings;
@@ -101,7 +91,15 @@ QWidget* SettingsDialog::connectionBox(Connection& connection, const QString& ti
                                        const QString& command, const QString& path) {
     auto* box = new QGroupBox(title, this);
     connection.command = command;
-    connection.path = new QLineEdit(path, box);
+    // Every copy found on this computer; empty means the first of them.
+    auto* choices = new QComboBox(box);
+    choices->setEditable(true);
+    choices->setInsertPolicy(QComboBox::NoInsert);
+    choices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    choices->addItem(QString());
+    choices->addItems(findAllPrograms(command));
+    choices->setCurrentText(path);
+    connection.path = choices->lineEdit();
     connection.path->setObjectName(command + QStringLiteral("Path"));
     connection.path->setPlaceholderText(QStringLiteral("Automatic"));
     connection.state = new QLabel(box);
@@ -112,7 +110,7 @@ QWidget* SettingsDialog::connectionBox(Connection& connection, const QString& ti
     auto* check = new QPushButton(QStringLiteral("Test"), box);
     check->setObjectName(command + QStringLiteral("Test"));
     auto* row = new QHBoxLayout;
-    row->addWidget(connection.path, 1);
+    row->addWidget(choices, 1);
     row->addWidget(browse);
     row->addWidget(check);
     auto* layout = new QVBoxLayout(box);
@@ -177,7 +175,10 @@ void SettingsDialog::test(const Connection& connection) {
                         process->exitCode() == 0 && !version.isEmpty() &&
                         process->error() == QProcess::UnknownError;
         state->setText(ok ? QStringLiteral("Works: %1 (%2)").arg(version, found)
-                          : QStringLiteral("It did not answer: %1").arg(found));
+                          : QStringLiteral("It did not answer: %1\n%2")
+                                .arg(found, QString::fromUtf8(process->readAllStandardError())
+                                                .trimmed()
+                                                .right(600)));
         process->deleteLater();
     };
     connect(process, &QProcess::finished, this, report);

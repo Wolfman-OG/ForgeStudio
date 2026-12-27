@@ -34,7 +34,7 @@ private:
     void test(const Connection& connection);
     void testBlender(QLabel* state, const QString& blender);
 
-    QComboBox* theme_;
+    QString theme_;  // chosen in the Theme menu; passed through unchanged
     Connection blender_;
     Connection code_;
 };
