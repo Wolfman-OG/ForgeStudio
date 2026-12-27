@@ -6,13 +6,19 @@
 #include "ui/models_dialog.hpp"
 #include "ui/online_dialog.hpp"
 #include "ui/server_panel.hpp"
+#include "ui/settings_dialog.hpp"
+#include "ui/theme.hpp"
 
+#include <QAction>
+#include <QCoreApplication>
 #include <QDialog>
 #include <QFile>
 #include <QHBoxLayout>
 
 #include <QLabel>
 #include <QLocale>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QProgressBar>
@@ -100,9 +106,17 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
     onlineButton->setObjectName(QStringLiteral("onlineButton"));
     header_->addWidget(onlineButton);
     connect(onlineButton, &QPushButton::clicked, this, &MainWindow::showOnline);
-    auto* help = new QPushButton(QStringLiteral("Help"), this);
-    header_->addWidget(help);
-    connect(help, &QPushButton::clicked, this, &MainWindow::showHelp);
+    auto* settingsMenu = menuBar()->addMenu(QStringLiteral("&Settings"));
+    auto* preferences = settingsMenu->addAction(QStringLiteral("&Preferences…"), this,
+                                                &MainWindow::showSettings);
+    preferences->setObjectName(QStringLiteral("preferences"));
+    preferences->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
+    auto* helpMenu = menuBar()->addMenu(QStringLiteral("&Help"));
+    auto* guide = helpMenu->addAction(QStringLiteral("&How-to guide"), this,
+                                      &MainWindow::showHelp);
+    guide->setObjectName(QStringLiteral("guide"));
+    guide->setShortcut(QKeySequence(Qt::Key_F1));
+    helpMenu->addAction(QStringLiteral("&About ForgeStudio"), this, &MainWindow::showAbout);
 
     auto* central = new QWidget(this);
     auto* outer = new QVBoxLayout(central);
@@ -115,6 +129,7 @@ MainWindow::MainWindow(const QString& workspace, const HardwareProfile& hardware
             [this] { pages_->setCurrentWidget(chat_); });
     connect(chat_, &ChatPanel::busyChanged, this, [this](bool busy) {
         modelsButton_->setEnabled(!busy);
+        findChild<QAction*>(QStringLiteral("preferences"))->setEnabled(!busy);
         findChild<QPushButton*>(QStringLiteral("onlineButton"))->setEnabled(!busy);
         if (!busy && switchWhenIdle_) {
             switchWhenIdle_ = false;
@@ -177,6 +192,9 @@ void MainWindow::setModels(const QList<ModelInfo>& models, ModelInstaller* insta
     models_ = models;
     dataDir_ = dataDir;
     online_ = loadOnlineSettings(dataDir);
+    settings_ = loadSettings(dataDir);
+    applyTheme(settings_.theme);
+    chat_->setConnections(settings_.blender, settings_.code);
     modelPanel_ = new ModelPanel(installer, this);
     modelPanel_->hide();
     layout_->insertWidget(layout_->count() - 1, modelPanel_, 0, Qt::AlignHCenter);
@@ -263,15 +281,52 @@ void MainWindow::showHelp() {
     auto* dialog = new QDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(QStringLiteral("ForgeStudio help"));
-    dialog->resize(720, 600);
+    dialog->resize(760, 640);
     auto* text = new QTextBrowser(dialog);
     text->setObjectName(QStringLiteral("help"));
+    text->setSearchPaths({QStringLiteral(":/")});  // where the screenshots are
+    text->setOpenExternalLinks(true);
     QFile file(QStringLiteral(":/HELP.md"));
     text->setMarkdown(file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll())
                                                      : QStringLiteral("Help is not available."));
     auto* layout = new QVBoxLayout(dialog);
     layout->addWidget(text);
     dialog->open();
+}
+
+void MainWindow::showSettings() {
+    const QString model =
+        online_.enabled
+            ? QStringLiteral("Now using the online model %1.").arg(online_.model())
+            : QStringLiteral("Now using a model on this computer.");
+    auto* dialog = new SettingsDialog(settings_, model, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    // Local models can be managed only once llama.cpp is set up.
+    dialog->findChild<QPushButton*>(QStringLiteral("localModels"))
+        ->setEnabled(!online_.enabled && !modelsButton_->isHidden());
+    connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        settings_ = dialog->settings();
+        applyTheme(settings_.theme);
+        chat_->setConnections(settings_.blender, settings_.code);
+        if (!saveSettings(dataDir_, settings_)) {
+            QMessageBox::warning(this, QStringLiteral("ForgeStudio"),
+                                 QStringLiteral("The settings could not be saved."));
+        }
+    });
+    connect(dialog, &SettingsDialog::localModelsRequested, this, &MainWindow::showModels,
+            Qt::QueuedConnection);
+    connect(dialog, &SettingsDialog::onlineRequested, this, &MainWindow::showOnline,
+            Qt::QueuedConnection);
+    dialog->open();
+}
+
+void MainWindow::showAbout() {
+    auto* box = new QMessageBox(
+        QMessageBox::Information, QStringLiteral("About ForgeStudio"),
+        QStringLiteral("ForgeStudio %1").arg(QCoreApplication::applicationVersion()),
+        QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }
 
 void MainWindow::showOnline() {

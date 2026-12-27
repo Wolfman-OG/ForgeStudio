@@ -17,7 +17,10 @@ struct Programs {
     }
 };
 
-Programs detectPrograms();
+// The path to use for `command`: `chosen` if the user set one (empty if that is not a
+// program), otherwise whatever is installed. Empty if there is none.
+QString findProgram(const QString& command, const QString& chosen = {});
+Programs detectPrograms(const QString& blender = {}, const QString& code = {});
 // Extensions the model may ask VS Code to install.
 QStringList allowedExtensions();
 QJsonArray programSchemas(const Programs& programs);

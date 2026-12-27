@@ -11,7 +11,7 @@ Download the `.deb`, then double-click it, or run:
 
 Ubuntu 22.04 and Linux Mint 21 or newer, on a 64-bit Intel or AMD computer.
 
-## First start
+## Quick start
 1. Open **ForgeStudio** from the menu. It scans your computer and downloads `llama.cpp`.
 2. Pick one of the models offered and press **Download**. They are several gigabytes. If the
    download is interrupted, start the app again and press Download: it continues where it stopped.
@@ -19,9 +19,36 @@ Ubuntu 22.04 and Linux Mint 21 or newer, on a 64-bit Intel or AMD computer.
    folder. Your home folder cannot be chosen.
 4. Type a request and press **Send** (or Ctrl+Enter).
 
+![The main window](help/window.png)
+
+The menu bar has **Settings** (Ctrl+,) and **Help** (F1, this guide).
+
+## Settings
+Open **Settings > Preferences…**.
+
+**Appearance** sets the theme: the same as your desktop, light or dark.
+
+![The Appearance tab](help/appearance.png)
+
+**Models** opens the list of local models, or the choice between local and online.
+
+**Connections** shows whether Blender and VS Code were found. Press **Test** to check that one
+starts. If it says **Not found**, press **Browse…** and choose the program file. A Flatpak
+install is not found automatically. Press **OK** to keep your choices.
+
+![The Connections tab](help/connections.png)
+
+## Approving a change
+The model shows each file change before it makes it. Read it, then press **Approve change** or
+**Reject**.
+
+![Approving a file change](help/review.png)
+
 ## Online models
 Press **Local / Online…**, choose **Online model**, pick a provider, paste your API key, press
 **Load list**, pick a model and press **OK**.
+
+![Choosing an online model](help/online.png)
 
 | Provider | Get a key at | Cost |
 |---|---|---|
@@ -47,12 +74,18 @@ Models make mistakes. Keep a copy, or use Git, for anything you care about.
 ## Building, Blender and VS Code
 Tick **Let the model run builds, Blender and VS Code**. It is off each time you start the app.
 Every command is shown, with any script it runs, and nothing happens until you press **Run it**.
+Blender and builds run in the background: no window opens.
+
+![Approving a command](help/command.png)
+
+**Open in VS Code** opens your project folder. **Open in Blender** opens the newest `.blend`
+file in that folder. Only these buttons open a window.
 
 | Tool | What the model can do | Install if missing |
 |---|---|---|
 | Build | CMake configure/build/test, make, dotnet, npm, Python run/test | `sudo apt install cmake g++` (or `nodejs npm`, `dotnet8`) |
 | Blender | Run a script it wrote, render a PNG, export glb, fbx, obj or stl | `sudo apt install blender python3-numpy` |
-| VS Code | Open the project, install a few common extensions | VS Code from code.visualstudio.com |
+| VS Code | Install a few common extensions | VS Code from code.visualstudio.com |
 
 With `bubblewrap` installed, commands can write only in your project folder and package caches,
 and cannot see your SSH keys or ForgeStudio's API key. They can still read your other files and

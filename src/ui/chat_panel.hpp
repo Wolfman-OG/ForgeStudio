@@ -33,6 +33,8 @@ public:
     bool busy() const { return agent_ && agent_->busy(); }
     // For tests; otherwise the installed programs are looked up when first allowed.
     void setPrograms(const Programs& programs);
+    // Paths chosen in Settings; empty means find the program automatically.
+    void setConnections(const QString& blender, const QString& code);
 
 signals:
     void busyChanged(bool busy);
@@ -47,6 +49,9 @@ private:
     void showActivity(const QString& what);
     void tick();
     void applyPrograms();
+    void openInCode();
+    void openInBlender();
+    void launch(const QString& program, const QStringList& arguments, const QString& name);
     void showImage(const QString& path);
 
     Endpoint endpoint_;  // base is empty when no model is connected
@@ -56,6 +61,8 @@ private:
     QTimer timer_;
     QLabel* status_;
     QCheckBox* allowPrograms_;
+    QString blenderPath_;
+    QString codePath_;
     Programs programs_;
     bool detected_ = false;
     std::unique_ptr<Workspace> workspace_;  // outlives agent_, which points at it

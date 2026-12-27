@@ -84,7 +84,7 @@ private slots:
                  {{"action", "render"}, {"file", "a.blend"}, {"output", "dangling.png"}}),
             tool("blender", {{"action", "render"}, {"file", "a.blend"}, {"output", "o.sh"}}),
             tool("vscode", {{"action", "install_extension"}, {"extension", "evil.ext"}}),
-            tool("vscode", {{"action", "open"}, {"path", "/etc/passwd"}}),
+            tool("vscode", {{"action", "open"}, {"path", "."}}),
         };
         for (const ToolCall& request : bad) {
             Command command;
