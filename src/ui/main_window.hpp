@@ -43,6 +43,7 @@ private:
     void showModels();
     void showHelp();
     void showOnline();
+    void applyOnline(const OnlineSettings& chosen);
     void useOnline();
     void useLocal();
     void showDownloads();

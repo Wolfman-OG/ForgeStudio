@@ -6,6 +6,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSignalSpy>
@@ -321,16 +322,13 @@ private slots:
         provider->setCurrentIndex(provider->findData("custom"));
         dialog->findChild<QLineEdit*>("address")->setText(model.url().toString() + "/v1");
         dialog->findChild<QComboBox*>("model")->setEditText("test-model");
-        QString warning;
-        QTimer::singleShot(100, &window, [&warning] {
-            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            if (box != nullptr) {
-                warning = box->text();
-                box->button(QMessageBox::Yes)->click();
-            }
-        });
         dialog->accept();
-        QTRY_VERIFY(warning.contains("will be sent to 127.0.0.1"));
+        // Nothing is switched until the warning is answered.
+        QPointer<QMessageBox> box = window.findChildren<QMessageBox*>().value(0);
+        QVERIFY(box != nullptr);
+        QVERIFY(box->text().contains("will be sent to 127.0.0.1"));
+        QVERIFY(!window.findChild<QLabel*>("onlineStatus")->isVisible());
+        box->button(QMessageBox::Yes)->click();
         QTRY_VERIFY(window.findChild<QLabel*>("onlineStatus")->isVisible());
 
         auto* input = window.findChild<QPlainTextEdit*>("input");
