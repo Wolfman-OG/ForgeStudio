@@ -17,6 +17,11 @@ jobs:
         run: |
           build/test_programs blenderMakesRendersAndExports buildsAndTestsWithCMake | tee programs.log
           ! grep -q "^SKIP" programs.log
+      - name: Online model switch, repeated (it once crashed on Qt 6.2)
+        run: |
+          for i in $(seq 40); do
+            QT_QPA_PLATFORM=offscreen build/test_ui windowUsesAnOnlineModel > ui.log || { cat ui.log; exit 1; }
+          done
       - run: cpack -G DEB
         working-directory: build
       - name: Older package, for the upgrade test

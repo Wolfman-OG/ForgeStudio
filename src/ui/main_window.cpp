@@ -279,33 +279,44 @@ void MainWindow::showOnline() {
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
         const OnlineSettings chosen = dialog->settings();
-        // Ask before anything can be sent somewhere new.
-        if (chosen.enabled && (!online_.enabled || online_.base() != chosen.base())) {
-            const auto answer = QMessageBox::warning(
-                this, QStringLiteral("Send to an online model?"),
-                QStringLiteral("Your requests, and any file the model reads in the chosen folder, "
-                               "will be sent to %1, as will the output of programs it runs. That "
-                               "includes passwords or keys kept in those files. Files are still "
-                               "only changed after you approve.")
-                    .arg(QUrl(chosen.base()).host()),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-            if (answer != QMessageBox::Yes) {
-                return;
+        if (!chosen.enabled || (online_.enabled && online_.base() == chosen.base())) {
+            applyOnline(chosen);
+            return;
+        }
+        // Ask before anything can be sent somewhere new. The box must not block: running
+        // a second event loop from inside accept() crashed on Qt 6.2.
+        auto* box = new QMessageBox(
+            QMessageBox::Warning, QStringLiteral("Send to an online model?"),
+            QStringLiteral("Your requests, and any file the model reads in the chosen folder, "
+                           "will be sent to %1, as will the output of programs it runs. That "
+                           "includes passwords or keys kept in those files. Files are still "
+                           "only changed after you approve.")
+                .arg(QUrl(chosen.base()).host()),
+            QMessageBox::Yes | QMessageBox::No, this);
+        box->setDefaultButton(QMessageBox::No);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        connect(box, &QMessageBox::finished, this, [this, chosen](int answer) {
+            if (answer == QMessageBox::Yes) {
+                applyOnline(chosen);
             }
-        }
-        const bool wasOnline = online_.enabled;
-        online_ = chosen;
-        if (!saveOnlineSettings(dataDir_, online_)) {
-            QMessageBox::warning(this, QStringLiteral("ForgeStudio"),
-                                 QStringLiteral("The settings could not be saved."));
-        }
-        if (online_.enabled) {
-            useOnline();
-        } else if (wasOnline) {
-            useLocal();
-        }
+        });
+        box->open();
     });
     dialog->open();
+}
+
+void MainWindow::applyOnline(const OnlineSettings& chosen) {
+    const bool wasOnline = online_.enabled;
+    online_ = chosen;
+    if (!saveOnlineSettings(dataDir_, online_)) {
+        QMessageBox::warning(this, QStringLiteral("ForgeStudio"),
+                             QStringLiteral("The settings could not be saved."));
+    }
+    if (online_.enabled) {
+        useOnline();
+    } else if (wasOnline) {
+        useLocal();
+    }
 }
 
 void MainWindow::useOnline() {
