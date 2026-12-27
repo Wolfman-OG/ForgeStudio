@@ -367,6 +367,35 @@ bool Workspace::write(const QString& path, const QString& content, QString* erro
     return true;
 }
 
+bool Workspace::checkPath(const QString& path, bool mustExist, QString* absolute,
+                          QString* error) const {
+    QStringList parts;
+    if (!relative(path, &parts, error)) {
+        return false;
+    }
+    if (parts.isEmpty()) {
+        return fail(error, path, QStringLiteral("not a file"));
+    }
+    *absolute = root_ + '/' + parts.join('/');
+    const Fd target(openBeneath(parts, O_PATH));
+    if (target.get() >= 0) {
+        return true;
+    }
+    if (errno != ENOENT || mustExist) {
+        return fail(error, path, reason(errno));
+    }
+    const Fd parent(openParent(parts, false));
+    if (parent.get() < 0) {
+        return fail(error, path, reason(errno));
+    }
+    struct stat info{};
+    if (::fstatat(parent.get(), QFile::encodeName(parts.last()).constData(), &info,
+                  AT_SYMLINK_NOFOLLOW) == 0) {
+        return fail(error, path, QStringLiteral("is a link that leads nowhere"));
+    }
+    return true;
+}
+
 bool Workspace::patch(const QString& path, const QString& oldText, const QString& newText,
                       QString* error) {
     if (oldText.isEmpty()) {

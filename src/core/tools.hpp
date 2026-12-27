@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QString>
 
 #include "core/workspace.hpp"
@@ -18,7 +19,11 @@ struct ToolCall {
     QString newText;  // patch_file
     QString query;    // search_files
     int startLine = 1;
+    QJsonObject arguments;  // of the program tools
 
+    bool runsProgram() const {
+        return name == "run_build" || name == "blender" || name == "vscode";
+    }
     bool changesFiles() const { return name == "write_file" || name == "patch_file"; }
 };
 

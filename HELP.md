@@ -44,6 +44,31 @@ Codes such as `<U+202E>` are invisible characters; reject the change if you did 
 
 Models make mistakes. Keep a copy, or use Git, for anything you care about.
 
+## Building, Blender and VS Code
+Tick **Let the model run builds, Blender and VS Code**. It is off each time you start the app.
+Every command is shown, with any script it runs, and nothing happens until you press **Run it**.
+
+| Tool | What the model can do | Install if missing |
+|---|---|---|
+| Build | CMake configure/build/test, make, dotnet, npm, Python run/test | `sudo apt install cmake g++` (or `nodejs npm`, `dotnet8`) |
+| Blender | Run a script it wrote, render a PNG, export glb, fbx, obj or stl | `sudo apt install blender python3-numpy` |
+| VS Code | Open the project, install a few common extensions | VS Code from code.visualstudio.com |
+
+With `bubblewrap` installed, commands can write only in your project folder and package caches,
+and cannot see your SSH keys or ForgeStudio's API key. They can still read your other files and
+use the network, so the sandbox limits damage but is not a guarantee. On some systems (for example Ubuntu 24.04) the sandbox is not allowed to start;
+the approval screen then says **NOT SANDBOXED**. VS Code is never sandboxed.
+
+A build runs whatever the project's build files say. Read the diffs of those files before
+approving, and do not build a project you do not trust.
+
+Renders use Cycles on the processor, so they can be slow. Each created file is listed in
+`assets.json`. Commands are stopped after 10 minutes.
+
+Try: "Write hello.cpp and a CMakeLists.txt, then configure and build it." or "Write a Blender
+script that makes a red cube with a camera and a light and saves cube.blend. Run it, then render
+cube.png."
+
 ## Buttons
 The line above the message box shows what the model is doing and for how long.
 
@@ -61,8 +86,8 @@ The line above the message box shows what the model is doing and for how long.
 ## Limits
 - Without a separate graphics card the model runs on the processor. Answers can take minutes.
 - Files over 1 MB cannot be read, and the model sees large files a piece at a time.
-- One request is limited to 8 steps. Ask for smaller pieces of work.
-- The model cannot run programs or builds.
+- One request is limited to 16 steps. Ask for smaller pieces of work.
+- The model cannot run arbitrary terminal commands.
 - Searching a very large folder can pause the window for a moment.
 
 ## Problems

@@ -9,6 +9,7 @@
 
 #include "core/agent.hpp"
 
+class QCheckBox;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -30,6 +31,8 @@ public:
     void connectModel(const QUrl& baseUrl, const QByteArray& apiKey);
     void disconnectModel();
     bool busy() const { return agent_ && agent_->busy(); }
+    // For tests; otherwise the installed programs are looked up when first allowed.
+    void setPrograms(const Programs& programs);
 
 signals:
     void busyChanged(bool busy);
@@ -43,6 +46,8 @@ private:
     void update();
     void showActivity(const QString& what);
     void tick();
+    void applyPrograms();
+    void showImage(const QString& path);
 
     Endpoint endpoint_;  // base is empty when no model is connected
     QString privateDir_;  // holds the API key; never a workspace
@@ -50,6 +55,9 @@ private:
     QElapsedTimer elapsed_;
     QTimer timer_;
     QLabel* status_;
+    QCheckBox* allowPrograms_;
+    Programs programs_;
+    bool detected_ = false;
     std::unique_ptr<Workspace> workspace_;  // outlives agent_, which points at it
     std::unique_ptr<Agent> agent_;
     QLabel* folder_;

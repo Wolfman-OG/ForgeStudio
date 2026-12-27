@@ -21,6 +21,7 @@ Agent::Agent(Workspace* workspace, Endpoint endpoint, QObject* parent)
     if (endpoint_.local() || isLoopback(endpoint_.base)) {
         network_.setProxy(QNetworkProxy::NoProxy);
     }
+    connect(&runner_, &CommandRunner::finished, this, &Agent::commandFinished);
     reset();
 }
 
@@ -64,7 +65,11 @@ void Agent::request() {
     prepareRequest(request, endpoint_);
     // A slow CPU can take minutes to answer.
     request.setTransferTimeout((endpoint_.local() ? 30 : 5) * 60 * 1000);
-    QJsonObject body{{"messages", messages_}, {"tools", toolSchemas()}, {"stream", true}};
+    QJsonArray tools = toolSchemas();
+    for (const auto& schema : programSchemas(programs_)) {
+        tools.append(schema);
+    }
+    QJsonObject body{{"messages", messages_}, {"tools", tools}, {"stream", true}};
     if (endpoint_.local()) {
         body.insert("max_tokens", 2048);
         body.insert("return_progress", true);
@@ -160,6 +165,10 @@ void Agent::nextTool() {
     if (!busy_) {
         return;  // cancelled by a listener
     }
+    if (call.runsProgram()) {
+        offerCommand(call);
+        return;
+    }
     if (!call.changesFiles()) {
         bool ok = false;
         const QString result = runTool(*workspace_, call, &ok);
@@ -197,7 +206,20 @@ void Agent::approve(bool allowed) {
             }
             if (!allowed) {
                 failures_ = 0;  // a refusal is the user's choice, not a model failure
-                toolResult(QStringLiteral("The user rejected this change. Do not retry it."), true);
+                toolResult(QStringLiteral("The user rejected this. Do not retry it."), true);
+                return;
+            }
+            if (waiting_.runsProgram()) {
+                Command now;
+                QString error;
+                if (!planCommand(*workspace_, waiting_, programs_, &now, &error) ||
+                    now.details != command_.details || now.arguments != command_.arguments) {
+                    toolResult(QStringLiteral("Error: the files changed while waiting; try again"),
+                               false);
+                    return;
+                }
+                emit activity(QStringLiteral("Running a program"));
+                runner_.start(command_, programs_.bwrap, hidden_);
                 return;
             }
             QString now;
@@ -214,6 +236,49 @@ void Agent::approve(bool allowed) {
             toolResult(result, ok);
         },
         Qt::QueuedConnection);
+}
+
+void Agent::setPrograms(const Programs& programs, const QStringList& hidden) {
+    programs_ = programs;
+    hidden_ = hidden;
+}
+
+void Agent::offerCommand(const ToolCall& call) {
+    QString error;
+    static const QMetaMethod signal = QMetaMethod::fromSignal(&Agent::commandRequested);
+    if (!programs_.any() || !isSignalConnected(signal)) {
+        toolResult(QStringLiteral("Error: running programs is not allowed"), false);
+        return;
+    }
+    if (!planCommand(*workspace_, call, programs_, &command_, &error)) {
+        toolResult("Error: " + error, false);
+        return;
+    }
+    waiting_ = call;
+    awaitingApproval_ = true;
+    emit commandRequested(command_.title, command_.details);
+}
+
+void Agent::commandFinished(int code, const QString& output) {
+    if (!busy_) {
+        return;
+    }
+    // A failing build is a result to work from, not a mistake by the model.
+    QString text = QStringLiteral("Exit code %1\n%2").arg(code).arg(output);
+    QString absolute;
+    QString error;
+    if (code == 0 && !command_.output.isEmpty()) {
+        if (workspace_->checkPath(command_.output, true, &absolute, &error)) {
+            recordAsset(*workspace_, command_);
+            text.prepend(QStringLiteral("Created %1\n").arg(command_.output));
+            if (command_.output.endsWith(".png", Qt::CaseInsensitive)) {
+                emit imageProduced(absolute);
+            }
+        } else {
+            text.prepend(QStringLiteral("Error: %1 was not created\n").arg(command_.output));
+        }
+    }
+    toolResult(text, code >= 0);
 }
 
 void Agent::toolResult(const QString& text, bool ok) {
@@ -264,6 +329,7 @@ void Agent::cancel() {
 }
 
 void Agent::end(bool ok, const QString& error) {
+    runner_.cancel();
     answerPendingCalls(QStringLiteral("Not run: the request was stopped."));
     calls_ = {};
     awaitingApproval_ = false;

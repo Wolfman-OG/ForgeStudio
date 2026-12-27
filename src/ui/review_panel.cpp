@@ -43,31 +43,46 @@ ReviewPanel::ReviewPanel(QWidget* parent) : QWidget(parent) {
     diff_->setReadOnly(true);
     diff_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     diff_->setLineWrapMode(QPlainTextEdit::WidgetWidth);  // nothing hides off to the right
-    new DiffColors(diff_->document());
+    colors_ = new DiffColors(diff_->document());
     reject_ = new QPushButton(QStringLiteral("Reject"), this);
     reject_->setObjectName(QStringLiteral("reject"));
-    auto* approve = new QPushButton(QStringLiteral("Approve change"), this);
-    approve->setObjectName(QStringLiteral("approve"));
+    approve_ = new QPushButton(this);
+    approve_->setObjectName(QStringLiteral("approve"));
 
     auto* buttons = new QHBoxLayout;
     buttons->addStretch();
     buttons->addWidget(reject_);
-    buttons->addWidget(approve);
+    buttons->addWidget(approve_);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(title_);
     layout->addWidget(diff_, 1);
     layout->addLayout(buttons);
 
-    connect(approve, &QPushButton::clicked, this, [this] { emit decided(true); });
+    connect(approve_, &QPushButton::clicked, this, [this] { emit decided(true); });
     connect(reject_, &QPushButton::clicked, this, [this] { emit decided(false); });
 }
 
 void ReviewPanel::show(const QString& path, const QString& before, const QString& after) {
     title_->setText(QStringLiteral("The model wants to change %1").arg(visible(path)));
+    colors_->setDocument(diff_->document());
+    approve_->setText(QStringLiteral("Approve change"));
     diff_->setPlainText(diffText(before, after));
     setVisible(true);
     reject_->setFocus();  // a stray key press must not approve
+}
+
+void ReviewPanel::showCommand(const QString& title, const QString& details) {
+    title_->setText(visible(title));
+    colors_->setDocument(nullptr);  // this is not a diff
+    QStringList lines;
+    for (const QString& line : details.split('\n')) {
+        lines << visible(line);
+    }
+    approve_->setText(QStringLiteral("Run it"));
+    diff_->setPlainText(lines.join('\n'));
+    setVisible(true);
+    reject_->setFocus();
 }
 
 }  // namespace forgestudio

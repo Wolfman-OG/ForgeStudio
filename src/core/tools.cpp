@@ -72,7 +72,8 @@ QJsonArray toolSchemas() {
 bool parseToolCall(const QString& name, const QString& arguments, ToolCall* call, QString* error) {
     static const QStringList known{"read_file", "write_file", "patch_file", "list_files",
                                    "search_files"};
-    if (!known.contains(name)) {
+    const bool program = name == "run_build" || name == "blender" || name == "vscode";
+    if (!known.contains(name) && !program) {
         *error = QStringLiteral("Unknown tool \"%1\". Available: %2").arg(name, known.join(", "));
         return false;
     }
@@ -102,6 +103,16 @@ bool parseToolCall(const QString& name, const QString& arguments, ToolCall* call
 
     *call = {};
     call->name = name;
+    if (program) {  // checked by planCommand()
+        call->arguments = object;
+        for (const char* key : {"action", "system", "file", "script", "output"}) {
+            const QString value = object[QLatin1String(key)].toString();
+            if (!value.isEmpty()) {
+                call->path += (call->path.isEmpty() ? "" : " ") + value;
+            }
+        }
+        return true;
+    }
     const bool needsPath = name != "list_files" && name != "search_files";
     if (!text("path", &call->path, needsPath)) {
         return false;

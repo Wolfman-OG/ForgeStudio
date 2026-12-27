@@ -284,8 +284,9 @@ void MainWindow::showOnline() {
             const auto answer = QMessageBox::warning(
                 this, QStringLiteral("Send to an online model?"),
                 QStringLiteral("Your requests, and any file the model reads in the chosen folder, "
-                               "will be sent to %1. That includes passwords or keys kept in those "
-                               "files. Files are still only changed after you approve.")
+                               "will be sent to %1, as will the output of programs it runs. That "
+                               "includes passwords or keys kept in those files. Files are still "
+                               "only changed after you approve.")
                     .arg(QUrl(chosen.base()).host()),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
             if (answer != QMessageBox::Yes) {

@@ -1,4 +1,5 @@
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDir>
 #include <QLabel>
 #include <QLineEdit>
@@ -84,6 +85,48 @@ private slots:
             if (!shot.isEmpty() && approve) {
                 panel.grab().save(shot + "/chat.png");
             }
+        }
+    }
+
+    void programsAreOffUntilAllowed() {
+        QFile script(dir_.filePath("s.py"));
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("open('ran', 'w').write('x')\n");
+        script.close();
+        const QByteArray request =
+            call("run_build", "{\"system\":\"python\",\"action\":\"run\",\"file\":\"s.py\"}");
+        for (const bool allowed : {false, true}) {
+            QFile::remove(dir_.filePath("ran"));
+            FakeModel model;
+            model.replies = {request, say("ok")};
+            ChatPanel panel;
+            auto* box = panel.findChild<QCheckBox*>("allowPrograms");
+            QVERIFY(!box->isChecked());
+            QString error;
+            QVERIFY(panel.setWorkspace(dir_.path(), &error));
+            panel.connectModel(model.url(), "key");
+            Programs programs;
+            programs.python = "/usr/bin/python3";
+            panel.setPrograms(programs);
+            box->setChecked(allowed);
+            panel.resize(1000, 600);
+            panel.show();
+            panel.findChild<QPlainTextEdit*>("input")->setPlainText("run");
+            panel.findChild<QPushButton*>("send")->click();
+            if (allowed) {
+                QTRY_VERIFY(panel.findChild<QWidget*>("review")->isVisible());
+                const QString shown = panel.findChild<QPlainTextEdit*>("diff")->toPlainText();
+                QVERIFY(shown.contains("NOT SANDBOXED"));
+                QVERIFY(shown.contains("open('ran', 'w')"));
+                const QString shot = qEnvironmentVariable("FORGESTUDIO_SHOTS");
+                if (!shot.isEmpty()) {
+                    panel.grab().save(shot + "/command.png");
+                }
+                QVERIFY(!QFile::exists(dir_.filePath("ran")));
+                panel.findChild<QPushButton*>("approve")->click();
+            }
+            QTRY_VERIFY_WITH_TIMEOUT(!panel.busy(), 30000);
+            QCOMPARE(QFile::exists(dir_.filePath("ran")), allowed);
         }
     }
 

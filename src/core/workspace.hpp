@@ -32,6 +32,9 @@ public:
     bool write(const QString& path, const QString& content, QString* error);
     // Checks that write() would be allowed and returns the current content. Changes nothing.
     bool current(const QString& path, QString* content, bool* exists, QString* error) const;
+    // For programs that are given a file name: it must be inside the folder, and if it does not
+    // exist yet its parent must, and nothing (such as a dangling link) may be in its place.
+    bool checkPath(const QString& path, bool mustExist, QString* absolute, QString* error) const;
     // Replaces `oldText`, which must occur exactly once.
     bool patch(const QString& path, const QString& oldText, const QString& newText, QString* error);
     // Folders end in "/", symbolic links in "@".

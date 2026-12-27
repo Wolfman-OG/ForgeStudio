@@ -1,11 +1,14 @@
 #include "ui/chat_panel.hpp"
 
+#include <QCheckBox>
+#include <QDialog>
 #include <QDir>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPixmap>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
@@ -53,6 +56,12 @@ ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
     send_ = new QPushButton(QStringLiteral("Send"), this);
     send_->setObjectName(QStringLiteral("send"));
 
+    allowPrograms_ = new QCheckBox(
+        QStringLiteral("Let the model run builds, Blender and VS Code (you approve each one)"),
+        this);
+    allowPrograms_->setObjectName(QStringLiteral("allowPrograms"));
+    connect(allowPrograms_, &QCheckBox::toggled, this, [this] { applyPrograms(); });
+
     auto* top = new QHBoxLayout;
     top->addWidget(folder_, 1);
     top->addWidget(choose_);
@@ -70,6 +79,7 @@ ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
     bottom->addWidget(send_);
     auto* layout = new QVBoxLayout(this);
     layout->addLayout(top);
+    layout->addWidget(allowPrograms_);
     layout->addWidget(views, 1);
     layout->addWidget(status_);
     layout->addLayout(bottom);
@@ -186,6 +196,14 @@ void ChatPanel::createAgent() {
     }
     agent_ = std::make_unique<Agent>(workspace_.get(), endpoint_);
     connect(agent_.get(), &Agent::activity, this, &ChatPanel::showActivity);
+    connect(agent_.get(), &Agent::imageProduced, this, &ChatPanel::showImage);
+    connect(agent_.get(), &Agent::commandRequested, this,
+            [this](const QString& title, const QString& details) {
+                toolLog_->hide();
+                review_->showCommand(title, details);
+                showActivity(QStringLiteral("Waiting for you to approve or reject"));
+            });
+    applyPrograms();
     connect(agent_.get(), &Agent::textReceived, this, &ChatPanel::append);
     connect(agent_.get(), &Agent::toolStarted, this,
             [this](const QString& name, const QString& path) {
@@ -193,7 +211,17 @@ void ChatPanel::createAgent() {
                 showActivity(QStringLiteral("Working with files"));
             });
     connect(agent_.get(), &Agent::toolFinished, this,
-            [this](const QString&, bool ok, const QString& result) {
+            [this](const QString& name, bool ok, const QString& result) {
+                if (ok && (name == "run_build" || name == "blender" || name == "vscode") &&
+                    result.contains("Exit code")) {
+                    // Show how the program ended; its last lines say why.
+                    QStringList lines = result.trimmed().split('\n');
+                    lines = lines.mid(0, 2) + lines.mid(qMax(2, lines.size() - 8));
+                    for (const QString& line : lines) {
+                        toolLog_->appendPlainText(QStringLiteral("  ") + visible(line.left(200)));
+                    }
+                    return;
+                }
                 toolLog_->appendPlainText(
                     ok ? QStringLiteral("  done")
                        : QStringLiteral("  ") + visible(result.left(300)));
@@ -217,6 +245,41 @@ void ChatPanel::createAgent() {
         emit busyChanged(false);
     });
     update();
+}
+
+void ChatPanel::setPrograms(const Programs& programs) {
+    programs_ = programs;
+    detected_ = true;
+    applyPrograms();
+}
+
+void ChatPanel::applyPrograms() {
+    const bool allowed = allowPrograms_->isChecked();
+    if (allowed && !detected_) {
+        programs_ = detectPrograms();
+        detected_ = true;
+    }
+    if (agent_) {
+        agent_->setPrograms(allowed ? programs_ : Programs(), {privateDir_});
+    }
+}
+
+void ChatPanel::showImage(const QString& path) {
+    const QPixmap image(path);
+    if (image.isNull()) {
+        return;
+    }
+    auto* dialog = new QDialog(this);
+    dialog->setObjectName(QStringLiteral("preview"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(visible(path));
+    auto* label = new QLabel(dialog);
+    label->setPixmap(image.width() > 900 || image.height() > 600
+                         ? image.scaled(900, 600, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                         : image);
+    auto* layout = new QVBoxLayout(dialog);
+    layout->addWidget(label);
+    dialog->show();
 }
 
 void ChatPanel::sendOrStop() {
@@ -272,6 +335,7 @@ void ChatPanel::update() {
     send_->setEnabled(working || (agent_ && !input_->toPlainText().trimmed().isEmpty()));
     choose_->setEnabled(!working);
     clear_->setEnabled(!working);
+    allowPrograms_->setEnabled(!working);
     QWidget::update();
 }
 
