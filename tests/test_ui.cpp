@@ -1,3 +1,6 @@
+#include <QTcpSocket>
+#include <QTcpServer>
+#include <QCryptographicHash>
 #include <QComboBox>
 #include <QAction>
 #include <QCheckBox>
@@ -30,6 +33,8 @@
 #include "ui/models_dialog.hpp"
 #include "ui/online_dialog.hpp"
 #include "ui/settings_dialog.hpp"
+#include "ui/hub_dialog.hpp"
+#include "core/hub.hpp"
 #include "ui/theme.hpp"
 
 using namespace forgestudio;
@@ -228,7 +233,7 @@ private slots:
             const QString name = images.next().captured(1);
             QVERIFY2(!QImage(":/" + name).isNull(), qPrintable(name));
         }
-        QCOMPARE(count, 6);
+        QCOMPARE(count, 7);
         if (!qEnvironmentVariable("FORGESTUDIO_SHOTS").isEmpty()) {
             help->window()->grab().save(qEnvironmentVariable("FORGESTUDIO_SHOTS") + "/guide.png");
         }
@@ -391,11 +396,12 @@ private slots:
         ModelInstaller installer(data.path());
         HardwareProfile hardware;
         const QString shot = qEnvironmentVariable("FORGESTUDIO_SHOTS");
-        const QString fake = data.filePath("blender");
+        QTemporaryDir bin(QDir::homePath() + "/fake-XXXXXX");  // /tmp is hidden in the sandbox
+        const QString fake = bin.filePath("blender");
         {
             QFile f(fake);
             QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("#!/bin/sh\necho 'Blender 9.9'\n");
+            f.write("#!/bin/sh\n: > check.blend\n");
         }
         QVERIFY(QFile::setPermissions(fake, QFile::ReadOwner | QFile::WriteOwner |
                                                 QFile::ExeOwner));
@@ -410,7 +416,7 @@ private slots:
         dialog->findChild<QLineEdit*>("blenderPath")->setText(fake);
         dialog->findChild<QPushButton*>("blenderTest")->click();
         QTRY_VERIFY(dialog->findChild<QLabel*>("blenderState")->text().startsWith(
-            "Works: Blender 9.9"));
+            "Works: Blender created a test file"));
         auto* theme = dialog->findChild<QComboBox*>("theme");
         theme->setCurrentIndex(theme->findData("dark"));
         dialog->accept();
@@ -459,6 +465,52 @@ private slots:
         QTRY_VERIFY(logged().contains(dir_.path()));
         panel.findChild<QPushButton*>("openBlender")->click();
         QTRY_VERIFY(logged().contains("--disable-autoexec"));
+    }
+
+    void downloadsAModelPickedFromHuggingFace() {
+        const QByteArray bytes(4096, 'g');
+        QTcpServer files;
+        QVERIFY(files.listen(QHostAddress::LocalHost));
+        connect(&files, &QTcpServer::newConnection, &files, [&] {
+            QTcpSocket* socket = files.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, &bytes] {
+                socket->readAll();
+                socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                              QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes);
+                socket->disconnectFromHost();
+            });
+        });
+        ModelInfo model;
+        model.id = "me__tiny__tiny";
+        model.name = "tiny";
+        model.repo = "me/tiny";
+        model.revision = QString(40, 'b');
+        model.path = "tiny.gguf";
+        model.file = model.id + ".gguf";
+        model.license = "mit";
+        model.sha256 = QString::fromLatin1(
+            QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+        model.approxBytes = bytes.size();
+        model.contextBytes = 1;
+        model.url = QUrl(QStringLiteral("http://127.0.0.1:%1/tiny.gguf").arg(files.serverPort()));
+
+        QTemporaryDir data;
+        ModelInstaller installer(data.path());
+        HardwareProfile hardware;
+        hardware.ramTotalBytes = 8ULL << 30;
+        hardware.diskFreeBytes = 100ULL << 30;
+        MainWindow window(dir_.path(), hardware);
+        window.setModels({}, &installer, data.path());
+        window.show();
+        window.findChild<QPushButton*>("browse")->click();
+        auto* dialog = window.findChildren<HubDialog*>().last();
+        QSignalSpy finished(&installer, &ModelInstaller::finished);
+        emit dialog->chosen(model);
+        QVERIFY(finished.wait(10000));
+        QVERIFY2(finished[0][0].toBool(), qPrintable(finished[0][1].toString()));
+        QCOMPARE(installedModel(data.path()), model.id);
+        QCOMPARE(loadMyModels(data.path()).size(), 1);
+        dialog->close();
     }
 
     void refusesHomeAndItsParents() {

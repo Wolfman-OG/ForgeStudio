@@ -33,7 +33,8 @@ Open **Settings > Preferences…**.
 **Models** opens the list of local models, or the choice between local and online.
 
 **Connections** shows whether Blender and VS Code were found. Press **Test** to check that one
-starts. If it says **Not found**, press **Browse…** and choose the program file. A Flatpak
+works. For Blender this creates a small test file in the background, and shows Blender's own
+message if it cannot. If it says **Not found**, press **Browse…** and choose the program file. A Flatpak
 install is not found automatically. Press **OK** to keep your choices.
 
 ![The Connections tab](help/connections.png)
@@ -43,6 +44,16 @@ The model shows each file change before it makes it. Read it, then press **Appro
 **Reject**.
 
 ![Approving a file change](help/review.png)
+
+## Choosing another model
+Press **Models… > Download another…**, then **Browse Hugging Face…**. Search, pick a model on
+the left, then a file on the right. The list says whether each file fits your computer and marks
+one as recommended. Smaller files download and answer faster but make more mistakes. Files whose
+names contain `Q4_K_M` are a good balance. Not every model can use tools; ForgeStudio warns you
+when one probably cannot. Models that need a Hugging Face account, and models split into several
+files, are not supported.
+
+![Browsing Hugging Face](help/hub.png)
 
 ## Online models
 Press **Local / Online…**, choose **Online model**, pick a provider, paste your API key, press

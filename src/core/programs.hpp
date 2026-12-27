@@ -27,6 +27,9 @@ QJsonArray programSchemas(const Programs& programs);
 // Turns a tool call into a fixed command. Every file it names must be inside the workspace.
 bool planCommand(const Workspace& workspace, const ToolCall& call, const Programs& programs,
                  Command* command, QString* error);
+// A short background job that creates a cube and saves it in `folder`, run the same way as
+// the model's Blender scripts.
+Command blenderCheck(const QString& blender, const QString& folder);
 // Adds a created file to assets.json in the workspace.
 void recordAsset(Workspace& workspace, const Command& command);
 

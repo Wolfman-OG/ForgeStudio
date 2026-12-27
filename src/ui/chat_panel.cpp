@@ -221,8 +221,8 @@ void ChatPanel::createAgent() {
             });
     connect(agent_.get(), &Agent::toolFinished, this,
             [this](const QString& name, bool ok, const QString& result) {
-                if (ok && (name == "run_build" || name == "blender" || name == "vscode") &&
-                    result.contains("Exit code")) {
+                if ((name == "run_build" || name == "blender" || name == "vscode") &&
+                    (result.contains("Exit code") || !ok)) {
                     // Show how the program ended; its last lines say why.
                     QStringList lines = result.trimmed().split('\n');
                     lines = lines.mid(0, 2) + lines.mid(qMax(2, lines.size() - 8));

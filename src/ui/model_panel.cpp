@@ -25,6 +25,10 @@ ModelPanel::ModelPanel(ModelInstaller* installer, QWidget* parent)
     layout->addWidget(status_);
     layout->addWidget(progress_);
     layout->addWidget(button_, 0, Qt::AlignCenter);
+    browse_ = new QPushButton(QStringLiteral("Browse Hugging Face…"), this);
+    browse_->setObjectName(QStringLiteral("browse"));
+    layout->addWidget(browse_, 0, Qt::AlignCenter);
+    connect(browse_, &QPushButton::clicked, this, &ModelPanel::browseRequested);
 
     connect(button_, &QPushButton::clicked, this, [this] {
         if (busy_) {
@@ -34,7 +38,9 @@ ModelPanel::ModelPanel(ModelInstaller* installer, QWidget* parent)
         const int index = group_->checkedId();
         if (index >= 0 && index < options_.size()) {
             setBusy(true);
-            status_->setText(QStringLiteral("Downloading %1…").arg(options_[index].model.name));
+            name_ = options_[index].model.name;
+            firstBytes_ = -1;
+            status_->setText(QStringLiteral("Downloading %1…").arg(name_));
             installer_->start(options_[index].model);
         }
     });
@@ -43,6 +49,26 @@ ModelPanel::ModelPanel(ModelInstaller* installer, QWidget* parent)
         if (total > 0) {
             progress_->setValue(static_cast<int>(received * 1000 / total));
         }
+        // Speed and time left, measured from the first report (a resumed file starts part way).
+        if (firstBytes_ < 0) {
+            firstBytes_ = received;
+            elapsed_.start();
+            return;
+        }
+        const double seconds = elapsed_.elapsed() / 1000.0;
+        if (seconds < 2 || total <= 0 || received <= firstBytes_) {
+            return;
+        }
+        const double speed = (received - firstBytes_) / seconds;
+        const qint64 left = static_cast<qint64>((total - received) / speed);
+        status_->setText(
+            QStringLiteral("Downloading %1: %2 of %3 GB, %4 MB/s, %5 left")
+                .arg(name_)
+                .arg(received / 1e9, 0, 'f', 2)
+                .arg(total / 1e9, 0, 'f', 2)
+                .arg(speed / 1e6, 0, 'f', 1)
+                .arg(left >= 120 ? QStringLiteral("about %1 min").arg(left / 60)
+                                 : QStringLiteral("%1 s").arg(left)));
     });
     connect(installer_, &ModelInstaller::verifying, this, [this] {
         progress_->setRange(0, 0);
@@ -87,11 +113,22 @@ void ModelPanel::setOptions(const QList<ModelOption>& options) {
                          : QStringLiteral("Choose a model to download."));
 }
 
+void ModelPanel::download(const QString& id) {
+    for (int i = 0; i < options_.size() && !busy_; ++i) {
+        if (options_[i].model.id == id) {
+            group_->button(i)->setChecked(true);
+            button_->click();
+            return;
+        }
+    }
+}
+
 void ModelPanel::setBusy(bool busy) {
     busy_ = busy;
     for (auto* button : group_->buttons()) {
         button->setEnabled(!busy);
     }
+    browse_->setEnabled(!busy);
     button_->setText(busy ? QStringLiteral("Cancel") : QStringLiteral("Download"));
     button_->show();
     progress_->setRange(0, 0);

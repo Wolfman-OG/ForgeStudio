@@ -32,6 +32,7 @@ private:
                            const QString& path);
     void refresh(const Connection& connection);
     void test(const Connection& connection);
+    void testBlender(QLabel* state, const QString& blender);
 
     QComboBox* theme_;
     Connection blender_;

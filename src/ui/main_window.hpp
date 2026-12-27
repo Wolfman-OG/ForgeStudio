@@ -50,6 +50,8 @@ private:
     void useOnline();
     void useLocal();
     void showDownloads();
+    void showHub();
+    void downloadFromHub(const ModelInfo& model);
 
     HardwareProfile hardware_;
     QLabel* runtimeStatus_ = nullptr;

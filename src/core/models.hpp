@@ -17,7 +17,9 @@ struct ModelInfo {
     QString name;
     QString repo;
     QString revision;  // pinned commit
-    QString file;
+    QString file;  // name on this computer
+    QString path;  // name in the repository, if different
+    bool fromHub() const { return !path.isEmpty() && path != file; }
     QString sha256;
     QString license;
     quint64 approxBytes = 0;   // file size, rounded, as published

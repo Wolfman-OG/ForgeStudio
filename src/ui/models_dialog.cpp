@@ -31,7 +31,8 @@ ModelsDialog::ModelsDialog(const QList<ModelInfo>& models, const QString& dataDi
         const int row = list_->currentRow();
         const bool here = row >= 0 && isDownloaded(dataDir_, models_[row]);
         use_->setEnabled(here && models_[row].id != installedModel(dataDir_));
-        delete_->setEnabled(here);
+        // A model of the user's own can be removed from the list even before it is complete.
+        delete_->setEnabled(here || (row >= 0 && models_[row].fromHub()));
     };
     connect(list_, &QListWidget::currentRowChanged, this, enable);
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
@@ -51,6 +52,9 @@ ModelsDialog::ModelsDialog(const QList<ModelInfo>& models, const QString& dataDi
                                   QMessageBox::Yes | QMessageBox::No,
                                   QMessageBox::No) == QMessageBox::Yes) {
             emit deleteRequested(model);
+            if (model.fromHub()) {
+                models_.removeIf([&](const ModelInfo& m) { return m.id == model.id; });
+            }
             fill();
         }
     });
