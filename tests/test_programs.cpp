@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "core/locate.hpp"
 #include "core/agent.hpp"
 #include "fake_model.hpp"
 
@@ -113,6 +114,40 @@ private slots:
         QVERIFY(done.wait(100000));
         QVERIFY2(done[0][0].toInt() == 0, qPrintable(done[0][1].toString()));
         QVERIFY(QFileInfo::exists(dir.filePath("check.blend")));
+    }
+
+    void findsCopiesHoweverTheyWereInstalled() {
+        QTemporaryDir home;
+        const QByteArray realHome = qgetenv("HOME");
+        const auto make = [&](const QString& path, const QByteArray& text) {
+            const QString full = home.filePath(path);
+            QDir().mkpath(QFileInfo(full).absolutePath());
+            put(full, text);
+            QFile::setPermissions(full, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            return full;
+        };
+        const QString flatpak =
+            make(".local/share/flatpak/exports/bin/com.visualstudio.code",
+                 "#!/bin/sh\nexec /usr/bin/flatpak run com.visualstudio.code \"$@\"\n");
+        const QString unpacked = make("Downloads/VSCode-linux-x64/bin/code", "#!/bin/sh\n");
+        const QString image = make("apps/Code.AppImage", "x");
+        make(".local/share/applications/vs.desktop",
+             "[Desktop Entry]\nName=Visual Studio Code\nExec=" + image.toUtf8() + " %F\n");
+        const QString wrapper = make("wrapper", "#!/bin/sh\nexec flatpak run x \"$@\"\n");
+        qputenv("HOME", home.path().toUtf8());
+        const QStringList found = findAllPrograms("code");
+        const QString expanded = findProgram("code", "~/wrapper");
+        qputenv("HOME", realHome);
+        QVERIFY2(found.contains(flatpak), qPrintable(found.join(' ')));
+        QVERIFY(found.contains(unpacked));
+        QVERIFY(found.contains(image));
+        QCOMPARE(expanded, wrapper);
+        QVERIFY(isPackagedApp(flatpak));
+        QVERIFY(isPackagedApp(wrapper));
+        QVERIFY(!isPackagedApp(unpacked));
+        // A Flatpak Blender is run outside the sandbox, with the desktop session.
+        const Command check = blenderCheck(flatpak, home.path());
+        QVERIFY(!check.sandbox && check.session);
     }
 
     void buildsAndTestsWithCMake() {

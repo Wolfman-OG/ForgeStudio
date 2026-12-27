@@ -21,21 +21,20 @@ Ubuntu 22.04 and Linux Mint 21 or newer, on a 64-bit Intel or AMD computer.
 
 ![The main window](help/window.png)
 
-The menu bar has **Settings** (Ctrl+,) and **Help** (F1, this guide).
+The menu bar has **File** (open folder, new conversation, exit), **Settings** (Ctrl+,),
+**Theme** (the same as your desktop, light or dark) and **Help** (F1, this guide).
 
 ## Settings
 Open **Settings > Preferences…**.
 
-**Appearance** sets the theme: the same as your desktop, light or dark.
-
-![The Appearance tab](help/appearance.png)
-
 **Models** opens the list of local models, or the choice between local and online.
 
-**Connections** shows whether Blender and VS Code were found. Press **Test** to check that one
+**Connections** shows whether Blender and VS Code were found. ForgeStudio looks for copies installed from your software store, Flatpak, Snap, a `.deb`, or
+unpacked from a download. Open the list to choose between them. Press **Test** to check that one
 works. For Blender this creates a small test file in the background, and shows Blender's own
-message if it cannot. If it says **Not found**, press **Browse…** and choose the program file. A Flatpak
-install is not found automatically. Press **OK** to keep your choices.
+message if it cannot. If it says **Not found**, press **Browse…** and choose the program file.
+Flatpak and Snap copies cannot be sandboxed by ForgeStudio; each command says so before it runs.
+Press **OK** to keep your choices.
 
 ![The Connections tab](help/connections.png)
 

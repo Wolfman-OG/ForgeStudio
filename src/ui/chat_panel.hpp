@@ -33,6 +33,9 @@ public:
     bool busy() const { return agent_ && agent_->busy(); }
     // For tests; otherwise the installed programs are looked up when first allowed.
     void setPrograms(const Programs& programs);
+    // Also used by the File menu.
+    void chooseWorkspace();
+    void newConversation();
     // Paths chosen in Settings; empty means find the program automatically.
     void setConnections(const QString& blender, const QString& code);
 
@@ -40,8 +43,6 @@ signals:
     void busyChanged(bool busy);
 
 private:
-    void chooseWorkspace();
-    void newConversation();
     void createAgent();
     void sendOrStop();
     void append(const QString& text);

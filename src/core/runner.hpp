@@ -14,6 +14,7 @@ struct Command {
     QStringList arguments;
     QString folder;  // the workspace
     bool sandbox = true;
+    bool session = false;  // keep the desktop session (Flatpak and Snap need it)
     QString title;    // one line for the user
     QString details;  // what will run, including any script
     QString output;   // file the command should create, relative to the workspace
