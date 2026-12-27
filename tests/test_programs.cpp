@@ -102,6 +102,19 @@ private slots:
                             p, &command, &error));
     }
 
+    void blenderCheckCreatesAFile() {
+        if (found_.blender.isEmpty()) {
+            QSKIP("no blender");
+        }
+        QTemporaryDir dir(QDir::homePath() + "/check-XXXXXX");
+        CommandRunner runner;
+        QSignalSpy done(&runner, &CommandRunner::finished);
+        runner.start(blenderCheck(found_.blender, dir.path()), found_.bwrap, {}, 90000);
+        QVERIFY(done.wait(100000));
+        QVERIFY2(done[0][0].toInt() == 0, qPrintable(done[0][1].toString()));
+        QVERIFY(QFileInfo::exists(dir.filePath("check.blend")));
+    }
+
     void buildsAndTestsWithCMake() {
         if (found_.cmake.isEmpty()) {
             QSKIP("no cmake");

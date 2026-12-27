@@ -267,6 +267,21 @@ QString findProgram(const QString& command, const QString& chosen) {
     return info.isAbsolute() && info.isFile() && info.isExecutable() ? chosen : QString();
 }
 
+Command blenderCheck(const QString& blender, const QString& folder) {
+    Command command;
+    command.program = blender;
+    command.folder = folder;
+    command.sandbox = !blender.startsWith("/snap/");
+    command.arguments = {
+        "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
+        "--python-expr",
+        "import bpy, os\n"
+        "bpy.ops.mesh.primitive_cube_add()\n"
+        "bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath('check.blend'))\n"
+        "print('Blender', bpy.app.version_string, 'created a cube')"};
+    return command;
+}
+
 Programs detectPrograms(const QString& blender, const QString& code) {
     Programs p;
     p.cmake = find("cmake");

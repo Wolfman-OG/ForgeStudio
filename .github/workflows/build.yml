@@ -15,7 +15,7 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
       - name: Blender tests really ran
         run: |
-          build/test_programs blenderMakesRendersAndExports buildsAndTestsWithCMake | tee programs.log
+          build/test_programs blenderMakesRendersAndExports blenderCheckCreatesAFile buildsAndTestsWithCMake | tee programs.log
           ! grep -q "^SKIP" programs.log
       - name: Online model switch, repeated (it once crashed on Qt 6.2)
         run: |

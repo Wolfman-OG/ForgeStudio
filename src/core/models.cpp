@@ -38,12 +38,14 @@ QList<ModelInfo> parseModels(const QByteArray& json, QString* error) {
         m.repo = o["repo"].toString();
         m.revision = o["revision"].toString();
         m.file = o["file"].toString();
+        m.path = o["path"].toString(m.file);
         m.sha256 = o["sha256"].toString();
         m.license = o["license"].toString();
         m.approxBytes = static_cast<quint64>(o["approx_bytes"].toDouble());
         m.contextBytes = static_cast<quint64>(o["context_bytes"].toDouble());
         // These become a URL and a file name, so restrict them.
-        if (!matches(m.id, "[A-Za-z0-9._-]+") || !matches(m.file, "[A-Za-z0-9._-]+\\.gguf") ||
+        if (!matches(m.id, "[A-Za-z0-9._-]+") || m.path.contains("..") ||
+            !matches(m.path, "[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*") || !matches(m.file, "[A-Za-z0-9._-]+\\.gguf") ||
             !matches(m.repo, "[A-Za-z0-9._-]+/[A-Za-z0-9._-]+") ||
             !matches(m.revision, "[0-9a-f]{40}") || !matches(m.sha256, "[0-9a-f]{64}") ||
             m.approxBytes == 0) {
@@ -51,7 +53,7 @@ QList<ModelInfo> parseModels(const QByteArray& json, QString* error) {
             return {};
         }
         m.url = QUrl(QStringLiteral("https://huggingface.co/%1/resolve/%2/%3")
-                         .arg(m.repo, m.revision, m.file));
+                         .arg(m.repo, m.revision, m.path));
         models.append(m);
     }
     if (models.isEmpty()) {

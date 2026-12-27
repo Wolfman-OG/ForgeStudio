@@ -4,7 +4,9 @@
 
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -13,8 +15,11 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <memory>
 
 namespace forgestudio {
 
@@ -133,6 +138,25 @@ void SettingsDialog::refresh(const Connection& connection) {
                                               : QStringLiteral("Found: %1").arg(found));
 }
 
+// Not just "does it start": create and save a file, and show Blender's own words if it fails.
+void SettingsDialog::testBlender(QLabel* state, const QString& blender) {
+    auto folder = std::make_shared<QTemporaryDir>(QDir::homePath() + "/.forgestudio-test-XXXXXX");
+    const QString bwrap = findProgram(QStringLiteral("bwrap"));
+    const bool sandbox = CommandRunner::sandboxWorks(bwrap);
+    auto* runner = new CommandRunner(this);
+    connect(runner, &CommandRunner::finished, this,
+            [runner, state, folder, blender](int code, const QString& output) {
+                const bool made = QFileInfo::exists(folder->filePath("check.blend"));
+                state->setText(
+                    code == 0 && made
+                        ? QStringLiteral("Works: Blender created a test file (%1)").arg(blender)
+                        : QStringLiteral("Blender could not create a file. It said:\n%1")
+                              .arg(output.trimmed().right(900)));
+                runner->deleteLater();
+            });
+    runner->start(blenderCheck(blender, folder->path()), sandbox ? bwrap : QString(), {}, 90000);
+}
+
 void SettingsDialog::test(const Connection& connection) {
     const QString found = findProgram(connection.command, connection.path->text().trimmed());
     if (found.isEmpty()) {
@@ -141,6 +165,10 @@ void SettingsDialog::test(const Connection& connection) {
     }
     QLabel* state = connection.state;
     state->setText(QStringLiteral("Testing…"));
+    if (connection.command == QStringLiteral("blender")) {
+        testBlender(state, found);
+        return;
+    }
     auto* process = new QProcess(this);
     const auto report = [process, state, found] {
         const QString version =

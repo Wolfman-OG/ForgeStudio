@@ -4,6 +4,7 @@
 #include "ui/chat_panel.hpp"
 #include "ui/model_panel.hpp"
 #include "ui/models_dialog.hpp"
+#include "ui/hub_dialog.hpp"
 #include "ui/online_dialog.hpp"
 #include "ui/server_panel.hpp"
 #include "ui/settings_dialog.hpp"
@@ -12,6 +13,7 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QDialog>
+#include <QFileInfo>
 #include <QFile>
 #include <QHBoxLayout>
 
@@ -197,6 +199,10 @@ void MainWindow::setModels(const QList<ModelInfo>& models, ModelInstaller* insta
     chat_->setConnections(settings_.blender, settings_.code);
     modelPanel_ = new ModelPanel(installer, this);
     modelPanel_->hide();
+    connect(modelPanel_, &ModelPanel::browseRequested, this, &MainWindow::showHub);
+    for (const ModelInfo& model : loadMyModels(dataDir)) {
+        models_.append(model);
+    }
     layout_->insertWidget(layout_->count() - 1, modelPanel_, 0, Qt::AlignHCenter);
 }
 
@@ -222,11 +228,62 @@ void MainWindow::showDownloads() {
     HardwareProfile hardware = hardware_;
     hardware.diskFreeBytes = modelDiskBytes(hardware_, dataDir_);
     if (!modelPanel_->busy()) {
-        modelPanel_->setOptions(fitModels(models_, hardware, vulkan_));
+        // The recommended picks, plus any download of the user's own left unfinished.
+        QList<ModelInfo> listed;
+        QList<ModelOption> mine;
+        for (const ModelInfo& model : models_) {
+            if (!model.fromHub()) {
+                listed.append(model);
+            } else if (QFileInfo::exists(dataDir_ + "/models/" + model.file + ".part")) {
+                mine.append({model, rateModel(model, hardware, vulkan_) == Fit::Gpu, false, 0});
+            }
+        }
+        modelPanel_->setOptions(fitModels(listed, hardware, vulkan_) + mine);
     }
     modelPanel_->show();
     backButton_->show();
     pages_->setCurrentWidget(setupPage_);
+}
+
+void MainWindow::showHub() {
+    HardwareProfile hardware = hardware_;
+    hardware.diskFreeBytes = modelDiskBytes(hardware_, dataDir_);
+    auto* dialog = new HubDialog(hardware, vulkan_, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &HubDialog::chosen, this, &MainWindow::downloadFromHub);
+    dialog->open();
+}
+
+void MainWindow::downloadFromHub(const ModelInfo& model) {
+    if (modelPanel_->busy()) {
+        return;
+    }
+    if (!saveMyModel(dataDir_, model)) {
+        QMessageBox::warning(this, QStringLiteral("ForgeStudio"),
+                             QStringLiteral("The model could not be added."));
+        return;
+    }
+    models_.removeIf([&](const ModelInfo& m) { return m.id == model.id; });
+    models_.append(model);
+    if (isDownloaded(dataDir_, model)) {
+        if (selectModel(dataDir_, model)) {
+            restartModel();
+        }
+        return;
+    }
+    showDownloads();
+    HardwareProfile hardware = hardware_;
+    hardware.diskFreeBytes = modelDiskBytes(hardware_, dataDir_);
+    QList<ModelInfo> listed;
+    for (const ModelInfo& m : models_) {
+        if (!m.fromHub()) {
+            listed.append(m);
+        }
+    }
+    modelPanel_->setOptions(
+        fitModels(listed, hardware, vulkan_) +
+        QList<ModelOption>{{model, rateModel(model, hardware, vulkan_) == Fit::Gpu, false, 0}});
+    modelPanel_->download(model.id);
 }
 
 void MainWindow::setServer(ServerSupervisor* server) {
@@ -424,6 +481,9 @@ void MainWindow::showModels() {
             server_->stop();
         }
         deleteModel(dataDir_, model);
+        if (model.fromHub() && forgetMyModel(dataDir_, model.id)) {
+            models_.removeIf([&](const ModelInfo& m) { return m.id == model.id; });
+        }
         if (current) {
             showDownloads();
             backButton_->hide();
