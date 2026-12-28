@@ -24,7 +24,11 @@ struct RuntimeSpec {
     RuntimeAsset vulkan;
 };
 
-RuntimeSpec parseRuntimeSpec(const QByteArray& json, QString* error);
+// "linux", "windows", "macos-arm64" or "macos-x64": which llama.cpp downloads apply here.
+QString runtimePlatform();
+
+RuntimeSpec parseRuntimeSpec(const QByteArray& json, QString* error,
+                             const QString& platform = runtimePlatform());
 
 // True if `llama-server --list-devices` output names at least one device.
 bool hasListedDevice(const QString& output);

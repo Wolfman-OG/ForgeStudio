@@ -21,6 +21,13 @@ class ServerTest : public QObject {
         free.listen(QHostAddress::LocalHost);
         ServerConfig c;
         c.serverPath = QStringLiteral(SOURCE_DIR "/tests/fake_llama_server.py");
+#ifdef Q_OS_WIN
+        QFile wrapper(dir_.filePath("llama-server.cmd"));
+        if (wrapper.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            wrapper.write("@python \"" SOURCE_DIR "/tests/fake_llama_server.py\" %*\r\n");
+        }
+        c.serverPath = wrapper.fileName();
+#endif
         c.modelPath = model.fileName();
         c.logPath = dir_.filePath("logs/server.log");
         c.port = free.serverPort();

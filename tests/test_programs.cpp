@@ -63,6 +63,9 @@ private slots:
     }
 
     void refusesAnythingOutsideTheList() {
+#ifdef Q_OS_WIN
+        QSKIP("uses a shell script or Unix links");
+#endif
         QTemporaryDir dir;
         put(dir.filePath("ok.py"), "print(1)\n");
         put(dir.filePath("a.blend"), "x");
@@ -117,6 +120,9 @@ private slots:
     }
 
     void findsCopiesHoweverTheyWereInstalled() {
+#ifndef Q_OS_LINUX
+        QSKIP("Linux install layouts");
+#endif
         QTemporaryDir home;
         const QByteArray realHome = qgetenv("HOME");
         const auto make = [&](const QString& path, const QByteArray& text) {
@@ -215,24 +221,35 @@ private slots:
     }
 
     void cancelAndTimeoutStopChildren() {
+        if (found_.python.isEmpty()) {
+            QSKIP("no python");
+        }
         QTemporaryDir dir;
+        put(dir.filePath("parent.py"),
+            "import subprocess, sys, time\n"
+            "subprocess.Popen([sys.executable, '-c',\n"
+            "    \"import time; time.sleep(4); open('late', 'w')\"])\n"
+            "open('spawned', 'w')\n"
+            "time.sleep(30)\n");
         Command command;
-        command.program = "/bin/sh";
-        command.arguments = {"-c", "(sleep 2; touch late) & sleep 30"};
+        command.program = found_.python;
+        command.arguments = {"parent.py"};
         command.folder = dir.path();
         command.sandbox = false;
         {
             CommandRunner runner;
             runner.start(command, {}, {});
-            QTest::qWait(300);
+            QTRY_VERIFY(QFile::exists(dir.filePath("spawned")));
             runner.cancel();
         }
+        QFile::remove(dir.filePath("spawned"));
         CommandRunner runner;
         QSignalSpy done(&runner, &CommandRunner::finished);
-        runner.start(command, {}, {}, 300);
+        runner.start(command, {}, {}, 2000);
         QVERIFY(done.wait(10000));
         QCOMPARE(done.first().at(0).toInt(), -1);
-        QTest::qWait(2500);
+        QVERIFY(QFile::exists(dir.filePath("spawned")));
+        QTest::qWait(4500);
         QVERIFY(!QFile::exists(dir.filePath("late")));
     }
 

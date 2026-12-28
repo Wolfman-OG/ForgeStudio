@@ -3,7 +3,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#ifndef Q_OS_WIN
 #include <sys/stat.h>
+#endif
+
+#include <filesystem>
 
 #include "core/workspace.hpp"
 
@@ -22,6 +26,21 @@ void put(const QString& path, const QByteArray& data) {
 QByteArray get(const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("<missing>");
+}
+
+// A real symbolic link on every system (QFile::link makes shortcut files on Windows).
+bool link(const QString& target, const QString& name) {
+    namespace fs = std::filesystem;
+    fs::path to(target.toStdWString());
+    to.make_preferred();
+    const fs::path at(name.toStdWString());
+    std::error_code code;
+    if (fs::is_directory(at.parent_path() / to, code)) {
+        fs::create_directory_symlink(to, at, code);
+    } else {
+        fs::create_symlink(to, at, code);
+    }
+    return !code;
 }
 
 }  // namespace
@@ -43,11 +62,11 @@ private slots:
         outside_ = base + "/app-evil";
         put(in("src/main.txt"), "alpha\nbeta\nalpha\n");
         put(outside_ + "/secret.txt", "secret");
-        QVERIFY(QFile::link(outside_, in("out-dir")));
-        QVERIFY(QFile::link(outside_ + "/secret.txt", in("out-file")));
-        QVERIFY(QFile::link(outside_ + "/new.txt", in("dangling")));
-        QVERIFY(QFile::link("../app-evil/secret.txt", in("relative-out")));
-        QVERIFY(QFile::link("main.txt", in("src/alias")));
+        QVERIFY(link(outside_, in("out-dir")));
+        QVERIFY(link(outside_ + "/secret.txt", in("out-file")));
+        QVERIFY(link(outside_ + "/new.txt", in("dangling")));
+        QVERIFY(link("../app-evil/secret.txt", in("relative-out")));
+        QVERIFY(link("main.txt", in("src/alias")));
     }
     void cleanup() { delete base_; }
 
@@ -60,6 +79,12 @@ private slots:
         }
         QTest::newRow("sibling-prefix") << "SIBLING";
         QTest::newRow("proc-link") << "/proc/self/root/etc/hostname";
+#ifdef Q_OS_WIN
+        for (const char* path : {"..\\app-evil\\secret.txt", "src/main.txt:stream", "CON",
+                                 "nul.txt", "trailing."}) {
+            QTest::newRow(path) << QString::fromLatin1(path);
+        }
+#endif
     }
     void refusesEveryEscape() {
         QFETCH(QString, path);
@@ -96,6 +121,9 @@ private slots:
         QVERIFY(!ws.write("", "x", &error));
     }
     void keepsPermissionsAndByteOrderMark() {
+#ifdef Q_OS_WIN
+        QSKIP("Unix permissions");
+#else
         put(in("run.sh"), "\xef\xbb\xbf" "old\n");
         QVERIFY(::chmod(QFile::encodeName(in("run.sh")).constData(), 0755) == 0);
         Workspace ws(root_);
@@ -103,6 +131,7 @@ private slots:
         QVERIFY2(ws.patch("run.sh", "old", "new", &error), qPrintable(error));
         QCOMPARE(get(in("run.sh")), QByteArray("\xef\xbb\xbf" "new\n"));
         QVERIFY(QFile::permissions(in("run.sh")) & QFile::ExeOwner);
+#endif
     }
     void patchNeedsOneMatch() {
         Workspace ws(root_);
@@ -119,7 +148,9 @@ private slots:
         put(in("big.txt"), QByteArray(Workspace::kMaxFileBytes + 1, 'a'));
         put(in("nul.bin"), QByteArray("a\0b", 3));
         put(in("latin1.txt"), "caf\xe9");
+#ifndef Q_OS_WIN
         QVERIFY(::mkfifo(QFile::encodeName(in("pipe")).constData(), 0600) == 0);
+#endif
         Workspace ws(root_);
         QString content, error;
         for (const char* path : {"big.txt", "nul.bin", "latin1.txt", "pipe", "src", "missing"}) {

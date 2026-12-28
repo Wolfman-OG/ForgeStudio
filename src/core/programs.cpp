@@ -132,6 +132,11 @@ bool planBuild(const Workspace& workspace, const ToolCall& call, const Programs&
         if (action == "test") {
             command->arguments = {"--test-dir", "build", "--output-on-failure"};
         }
+#ifdef Q_OS_WIN
+        // Visual Studio builds hold several configurations; name one.
+        if (action == "build") command->arguments << "--config" << "Release";
+        if (action == "test") command->arguments << "-C" << "Release";
+#endif
     } else if (system == "make") {
         if (missing(p.make, "make", error)) return false;
         command->program = p.make;

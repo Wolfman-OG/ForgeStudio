@@ -10,9 +10,10 @@ struct Listing {
     bool truncated = false;
 };
 
-// File operations confined to one folder. Every path goes through openat2(RESOLVE_BENEATH), so
-// the kernel refuses "..", absolute links and symlinks that lead outside, including dangling
-// ones. Paths are relative to the folder; absolute paths are accepted only if they are inside it.
+// File operations confined to one folder. On Linux every path goes through
+// openat2(RESOLVE_BENEATH), so the kernel refuses "..", absolute links and symlinks that lead
+// outside, including dangling ones. macOS and Windows resolve the path and check the result,
+// which is just as strict unless another program changes links at the same moment. Paths are relative to the folder; absolute paths are accepted only if they are inside it.
 // Each method returns false and sets `error` on failure.
 class Workspace {
 public:
@@ -44,8 +45,13 @@ public:
 
 private:
     bool relative(const QString& path, QStringList* parts, QString* error) const;
+#ifdef Q_OS_WIN
+    // The real path of `parts`, which need not exist, if it stays inside the folder.
+    bool resolve(const QStringList& parts, QString* full, bool* exists, QString* why) const;
+#else
     int openBeneath(const QStringList& parts, int flags) const;
     int openParent(const QStringList& parts, bool create) const;
+#endif
 
     QString root_;
     int rootFd_ = -1;

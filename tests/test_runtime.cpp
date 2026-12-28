@@ -226,8 +226,12 @@ private slots:
         QFile file(QStringLiteral(SOURCE_DIR "/config/llama_runtime.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         QString error;
-        const auto spec = parseRuntimeSpec(file.readAll(), &error);
-        QVERIFY2(error.isEmpty(), qPrintable(error));
+        const QByteArray json = file.readAll();
+        for (const char* platform : {"linux", "windows", "macos-arm64", "macos-x64"}) {
+            parseRuntimeSpec(json, &error, platform);
+            QVERIFY2(error.isEmpty(), platform);
+        }
+        const auto spec = parseRuntimeSpec(json, &error, "windows");
         QVERIFY(spec.cpu.url != spec.vulkan.url);
         parseRuntimeSpec("{}", &error);
         QVERIFY(!error.isEmpty());
@@ -239,6 +243,9 @@ private slots:
     }
     // Fake llama.cpp archives: the Vulkan one reports no device, so CPU must be chosen.
     void installsAndFallsBackToCpu() {
+#ifdef Q_OS_WIN
+        QSKIP("uses a shell script or Unix links");
+#endif
         QTemporaryDir dir;
         QVERIFY(QDir(dir.path()).mkpath("src/llama"));
         const QString script = dir.filePath("src/llama/llama-server");

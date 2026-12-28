@@ -161,6 +161,9 @@ private slots:
 
     // Setup, chat, switching and deleting in the real window, with a stand-in llama-server.
     void windowRunsSwitchesAndDeletes() {
+#ifdef Q_OS_WIN
+        QSKIP("uses a shell script or Unix links");
+#endif
         QTemporaryDir data;
         const QString bin = data.filePath("llama.cpp/test-cpu");
         QVERIFY(QDir().mkpath(bin));
@@ -392,6 +395,9 @@ private slots:
     }
 
     void settingsSaveThemeAndConnections() {
+#ifdef Q_OS_WIN
+        QSKIP("uses a shell script or Unix links");
+#endif
         QTemporaryDir data;
         ModelInstaller installer(data.path());
         HardwareProfile hardware;
@@ -457,6 +463,9 @@ private slots:
     }
 
     void openButtonsStartTheChosenProgramsInTheFolder() {
+#ifdef Q_OS_WIN
+        QSKIP("uses a shell script or Unix links");
+#endif
         QTemporaryDir tools;
         const QString fake = tools.filePath("program");
         {

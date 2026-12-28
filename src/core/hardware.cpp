@@ -13,6 +13,14 @@
 
 #include "core/gpu_vulkan.hpp"
 
+#if defined(Q_OS_WIN)
+#include <QSettings>
+#include <windows.h>
+#elif defined(Q_OS_MACOS)
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
+
 namespace forgestudio {
 namespace {
 
@@ -48,6 +56,51 @@ quint64 freeDiskBytes(const QString& dir) {
                : 0;
 }
 
+QString cpuName() {
+#if defined(Q_OS_WIN)
+    const QSettings key(
+        QStringLiteral("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"),
+        QSettings::NativeFormat);
+    return key.value(QStringLiteral("ProcessorNameString")).toString().trimmed();
+#elif defined(Q_OS_MACOS)
+    char name[256] = {};
+    size_t size = sizeof(name) - 1;
+    return sysctlbyname("machdep.cpu.brand_string", name, &size, nullptr, 0) == 0
+               ? QString::fromUtf8(name).trimmed()
+               : QString();
+#else
+    return parseCpuModel(readText(QStringLiteral("/proc/cpuinfo")));
+#endif
+}
+
+MemoryInfo systemMemory() {
+#if defined(Q_OS_WIN)
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    if (!GlobalMemoryStatusEx(&status)) {
+        return {};
+    }
+    return {status.ullTotalPhys, status.ullAvailPhys};
+#elif defined(Q_OS_MACOS)
+    MemoryInfo memory;
+    uint64_t total = 0;
+    size_t size = sizeof(total);
+    if (sysctlbyname("hw.memsize", &total, &size, nullptr, 0) == 0) {
+        memory.totalBytes = total;
+    }
+    vm_statistics64_data_t pages{};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64,
+                          reinterpret_cast<host_info64_t>(&pages), &count) == KERN_SUCCESS) {
+        memory.availableBytes =
+            (quint64(pages.free_count) + pages.inactive_count) * quint64(vm_kernel_page_size);
+    }
+    return memory;
+#else
+    return parseMemInfo(readText(QStringLiteral("/proc/meminfo")));
+#endif
+}
+
 }  // namespace
 
 MemoryInfo parseMemInfo(const QString& text) {
@@ -65,10 +118,10 @@ HardwareProfile scanHardware(const QString& dataDir) {
     HardwareProfile profile;
     profile.os = QSysInfo::prettyProductName();
     profile.arch = QSysInfo::currentCpuArchitecture();
-    profile.cpuModel = parseCpuModel(readText(QStringLiteral("/proc/cpuinfo")));
+    profile.cpuModel = cpuName();
     profile.logicalCores = QThread::idealThreadCount();
 
-    const MemoryInfo memory = parseMemInfo(readText(QStringLiteral("/proc/meminfo")));
+    const MemoryInfo memory = systemMemory();
     profile.ramTotalBytes = memory.totalBytes;
     profile.ramAvailableBytes = memory.availableBytes;
     profile.diskFreeBytes = freeDiskBytes(dataDir);

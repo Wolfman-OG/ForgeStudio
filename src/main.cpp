@@ -22,6 +22,10 @@
 #include "core/server.hpp"
 #include "ui/main_window.hpp"
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 namespace {
 
 // --check-server: load the installed model, ask one question, print the answer and stop.
@@ -85,6 +89,14 @@ int checkServer(const QString& dataDir) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+#ifdef Q_OS_WIN
+    // A windowed program has no console of its own; use the caller's for --help and the like.
+    if (argc > 1 && GetStdHandle(STD_OUTPUT_HANDLE) == nullptr &&
+        AttachConsole(ATTACH_PARENT_PROCESS)) {
+        std::freopen("CONOUT$", "w", stdout);
+        std::freopen("CONOUT$", "w", stderr);
+    }
+#endif
     // Parse before creating the GUI so --help and --version work without a display.
     QStringList arguments;
     for (int i = 0; i < argc; ++i) {

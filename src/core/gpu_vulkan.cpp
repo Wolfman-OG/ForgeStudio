@@ -2,6 +2,10 @@
 
 #include <vector>
 
+#ifdef Q_OS_WIN
+#include <QLibrary>
+#endif
+
 namespace forgestudio {
 
 std::optional<GpuInfo> describeGpu(const VkPhysicalDeviceProperties& properties,
@@ -20,7 +24,22 @@ std::optional<GpuInfo> describeGpu(const VkPhysicalDeviceProperties& properties,
     return gpu;
 }
 
+#ifdef Q_OS_MACOS
+// macOS has no Vulkan; llama.cpp uses Metal there by itself.
+QList<GpuInfo> detectGpus(QString*) { return {}; }
+#else
 QList<GpuInfo> detectGpus(QString* error) {
+#ifdef Q_OS_WIN
+    QLibrary library(QStringLiteral("vulkan-1"));
+    const auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        library.resolve("vkGetInstanceProcAddr"));
+    if (getProc == nullptr) {
+        *error = QStringLiteral("Vulkan is not available (no graphics driver provides it)");
+        return {};
+    }
+    const auto vkCreateInstance =
+        reinterpret_cast<PFN_vkCreateInstance>(getProc(nullptr, "vkCreateInstance"));
+#endif
     VkApplicationInfo app{};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "ForgeStudio";
@@ -36,6 +55,15 @@ QList<GpuInfo> detectGpus(QString* error) {
         *error = QStringLiteral("Vulkan is not available (error %1)").arg(result);
         return {};
     }
+
+#ifdef Q_OS_WIN
+#define LOAD(name) const auto name = reinterpret_cast<PFN_##name>(getProc(instance, #name))
+    LOAD(vkEnumeratePhysicalDevices);
+    LOAD(vkGetPhysicalDeviceProperties);
+    LOAD(vkGetPhysicalDeviceMemoryProperties);
+    LOAD(vkDestroyInstance);
+#undef LOAD
+#endif
 
     QList<GpuInfo> gpus;
     uint32_t count = 0;
@@ -60,5 +88,6 @@ QList<GpuInfo> detectGpus(QString* error) {
     vkDestroyInstance(instance, nullptr);
     return gpus;
 }
+#endif
 
 }  // namespace forgestudio

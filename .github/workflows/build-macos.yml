@@ -1,0 +1,56 @@
+name: build-macos
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            name: apple-silicon
+          - runner: macos-15-intel
+            name: intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Qt
+        run: |
+          python3 -m venv aqt
+          aqt/bin/pip install aqtinstall==3.1.21
+          aqt/bin/aqt install-qt mac desktop 6.8.3 clang_64 -O "$HOME/Qt"
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/Qt/6.8.3/macos" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="$(uname -m)"
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - name: Disk image
+        run: |
+          mkdir image
+          cp -R build/forgestudio.app image/ForgeStudio.app
+          "$HOME/Qt/6.8.3/macos/bin/macdeployqt" image/ForgeStudio.app
+          # Not signed with an Apple developer certificate; Apple Silicon needs at least this.
+          codesign --force --deep --sign - image/ForgeStudio.app
+          ln -s /Applications image/Applications
+          version=$(sed -n 's/.*VERSION \([0-9.]*\) LANGUAGES.*/\1/p' CMakeLists.txt)
+          hdiutil create -volname ForgeStudio -srcfolder image -ov -format UDZO "ForgeStudio-$version-macos-${{ matrix.name }}.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forgestudio-macos-${{ matrix.name }}
+          path: '*.dmg'
+          if-no-files-found: error
+      - name: Install from the image and try it
+        run: |
+          hdiutil attach ./*.dmg -mountpoint "$RUNNER_TEMP/mnt" -nobrowse
+          cp -R "$RUNNER_TEMP/mnt/ForgeStudio.app" "$RUNNER_TEMP/"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          mv "$HOME/Qt" "$HOME/Qt-hidden"  # the app must carry its own libraries
+          app="$RUNNER_TEMP/ForgeStudio.app/Contents/MacOS/forgestudio"
+          "$app" --version
+          "$app" --scan
+          "$app" --setup-runtime
+          "$app" --list-models
+          "$app" &
+          pid=$!
+          sleep 6
+          kill -0 "$pid"
+          kill "$pid"
