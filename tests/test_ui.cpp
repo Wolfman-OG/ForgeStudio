@@ -25,6 +25,7 @@
 #include "core/diff.hpp"
 #include "core/manifest.hpp"
 #include "core/models.hpp"
+#include "core/programs.hpp"
 #include "core/runtime.hpp"
 #include "core/server.hpp"
 #include "fake_model.hpp"
@@ -117,7 +118,7 @@ private slots:
             QVERIFY(panel.setWorkspace(dir_.path(), &error));
             panel.connectModel(model.url(), "key");
             Programs programs;
-            programs.python = "/usr/bin/python3";
+            programs.python = findProgram("python3");
             panel.setPrograms(programs);
             box->setChecked(allowed);
             panel.resize(1000, 600);
@@ -279,9 +280,11 @@ private slots:
         settings.keys.insert(settings.base(), "router-key");
         settings.models.insert(settings.base(), "m");
         QVERIFY(saveOnlineSettings(data.path(), settings));
+#ifndef Q_OS_WIN  // Windows has no such bits; the user's AppData folder is already private
         QCOMPARE(QFile::permissions(data.filePath("online.json")) &
                      (QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther),
                  QFile::Permissions());
+#endif
         QCOMPARE(loadOnlineSettings(data.path()).key(), QString("router-key"));
 
         OnlineDialog dialog(settings);

@@ -146,21 +146,21 @@ private slots:
     }
     void refusesLargeBinaryAndSpecialFiles() {
         put(in("big.txt"), QByteArray(Workspace::kMaxFileBytes + 1, 'a'));
-        put(in("nul.bin"), QByteArray("a\0b", 3));
+        put(in("zero.bin"), QByteArray("a\0b", 3));
         put(in("latin1.txt"), "caf\xe9");
 #ifndef Q_OS_WIN
         QVERIFY(::mkfifo(QFile::encodeName(in("pipe")).constData(), 0600) == 0);
 #endif
         Workspace ws(root_);
         QString content, error;
-        for (const char* path : {"big.txt", "nul.bin", "latin1.txt", "pipe", "src", "missing"}) {
+        for (const char* path : {"big.txt", "zero.bin", "latin1.txt", "pipe", "src", "missing"}) {
             QVERIFY2(!ws.read(path, &content, &error), path);
         }
         QVERIFY(!ws.write("x", QString(Workspace::kMaxFileBytes + 1, 'a'), &error));
     }
     void listsAndSearches() {
         put(in(".git/config"), "alpha");
-        put(in("nul.bin"), QByteArray("alpha\0", 6));
+        put(in("zero.bin"), QByteArray("alpha\0", 6));
         put(outside_ + "/alpha.txt", "alpha");
         Workspace ws(root_);
         Listing result;

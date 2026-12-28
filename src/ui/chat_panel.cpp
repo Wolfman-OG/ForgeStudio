@@ -137,7 +137,8 @@ bool ChatPanel::setWorkspace(const QString& path, QString* error) {
     const QString root = QDir(path).canonicalPath();
     const QString home = QDir::home().canonicalPath();
     const QString prefix = root.endsWith('/') ? root : root + '/';
-    if (!root.isEmpty() && (root == home || home.startsWith(prefix))) {
+    // A whole drive is refused too: on Windows another drive does not contain the home folder.
+    if (!root.isEmpty() && (QDir(root).isRoot() || root == home || home.startsWith(prefix))) {
         *error = QStringLiteral(
             "Choose a project folder, not your home folder or one that contains it.");
         return false;
