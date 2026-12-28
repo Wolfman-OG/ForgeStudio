@@ -31,7 +31,8 @@ public:
                     return;
                 }
                 ++requests;
-                const int at = request.indexOf("Range: bytes=");
+                // Header names are case-insensitive; newer Qt sends them in lower case.
+                const int at = request.toLower().indexOf("range: bytes=");
                 lastOffset = 0;
                 if (at >= 0) {
                     lastOffset = request.mid(at + 13, request.indexOf('-', at + 13) - at - 13)

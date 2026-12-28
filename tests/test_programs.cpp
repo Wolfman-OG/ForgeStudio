@@ -172,6 +172,7 @@ private slots:
                          &out) == 0,
                      qPrintable(out));
         }
+        QTest::qWait(1100);  // some make versions compare times in whole seconds
         put(dir.filePath("main.cpp"), "int main() { return nonsense; }\n");
         QVERIFY(run(ws, found_, tool("run_build", {{"system", "cmake"}, {"action", "build"}}),
                     &out) != 0);
@@ -228,12 +229,12 @@ private slots:
         put(dir.filePath("parent.py"),
             "import subprocess, sys, time\n"
             "subprocess.Popen([sys.executable, '-c',\n"
-            "    \"import time; time.sleep(4); open('late', 'w')\"])\n"
+            "    \"import sys, time; time.sleep(4); open(sys.argv[1], 'w')\", sys.argv[1]])\n"
             "open('spawned', 'w')\n"
             "time.sleep(30)\n");
         Command command;
         command.program = found_.python;
-        command.arguments = {"parent.py"};
+        command.arguments = {"parent.py", "after-cancel"};
         command.folder = dir.path();
         command.sandbox = false;
         {
@@ -245,12 +246,14 @@ private slots:
         QFile::remove(dir.filePath("spawned"));
         CommandRunner runner;
         QSignalSpy done(&runner, &CommandRunner::finished);
+        command.arguments = {"parent.py", "after-timeout"};
         runner.start(command, {}, {}, 2000);
         QVERIFY(done.wait(10000));
         QCOMPARE(done.first().at(0).toInt(), -1);
         QVERIFY(QFile::exists(dir.filePath("spawned")));
         QTest::qWait(4500);
-        QVERIFY(!QFile::exists(dir.filePath("late")));
+        QVERIFY(!QFile::exists(dir.filePath("after-cancel")));
+        QVERIFY(!QFile::exists(dir.filePath("after-timeout")));
     }
 
     void agentRunsOnlyAfterApproval() {

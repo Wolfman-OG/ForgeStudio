@@ -134,6 +134,7 @@ void CommandRunner::start(const Command& command, const QString& bwrap, const QS
     } else {
         process_.start(command.program, command.arguments);
     }
+    group_ = process_.processId();  // at once: started() may be delivered later
     process_.closeWriteChannel();  // nothing will answer a prompt
 }
 
