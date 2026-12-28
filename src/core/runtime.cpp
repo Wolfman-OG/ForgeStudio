@@ -6,10 +6,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSysInfo>
 
 #include <algorithm>
 
 #include "core/manifest.hpp"
+#include "core/process_group.hpp"
 
 namespace forgestudio {
 namespace {
@@ -25,16 +27,43 @@ bool valid(const RuntimeAsset& asset) {
 }
 
 QString findServer(const QString& dir) {
-    QDirIterator it(dir, {QStringLiteral("llama-server")}, QDir::Files,
+    #ifdef Q_OS_WIN
+    const QString name = QStringLiteral("llama-server.exe");
+#else
+    const QString name = QStringLiteral("llama-server");
+#endif
+    QDirIterator it(dir, {name}, QDir::Files,
                     QDirIterator::Subdirectories);
     return it.hasNext() ? it.next() : QString();
 }
 
+// Windows and macOS ship bsdtar, which unpacks both .zip and .tar.gz. On Windows name it in
+// full, so that a GNU tar from Git or MSYS on the path is not picked up.
+QString tarProgram() {
+#ifdef Q_OS_WIN
+    return qEnvironmentVariable("SystemRoot", "C:\\Windows") + "\\System32\\tar.exe";
+#else
+    return QStringLiteral("tar");
+#endif
+}
+
 }  // namespace
 
-RuntimeSpec parseRuntimeSpec(const QByteArray& json, QString* error) {
+QString runtimePlatform() {
+#if defined(Q_OS_WIN)
+    return QStringLiteral("windows");
+#elif defined(Q_OS_MACOS)
+    return QSysInfo::currentCpuArchitecture() == QStringLiteral("arm64")
+               ? QStringLiteral("macos-arm64")
+               : QStringLiteral("macos-x64");
+#else
+    return QStringLiteral("linux");
+#endif
+}
+
+RuntimeSpec parseRuntimeSpec(const QByteArray& json, QString* error, const QString& platform) {
     const QJsonObject root = QJsonDocument::fromJson(json).object();
-    const QJsonObject assets = root["assets"].toObject();
+    const QJsonObject assets = root["platforms"].toObject()[platform].toObject();
     RuntimeSpec spec{root["tag"].toString(), parseAsset(assets["cpu"].toObject()),
                      parseAsset(assets["vulkan"].toObject())};
     // The tag becomes a folder name, so restrict it.
@@ -56,6 +85,7 @@ bool hasListedDevice(const QString& output) {
 RuntimeInstaller::RuntimeInstaller(RuntimeSpec spec, QString dataDir, QObject* parent)
     : QObject(parent), spec_(std::move(spec)), dataDir_(std::move(dataDir)), downloader_(this) {
     process_.setProcessChannelMode(QProcess::MergedChannels);
+    process_.setProcessEnvironment(serverEnvironment());
     timeout_.setSingleShot(true);
     timeout_.setInterval(120000);
     connect(&timeout_, &QTimer::timeout, &process_, &QProcess::kill);
@@ -68,8 +98,8 @@ RuntimeInstaller::RuntimeInstaller(RuntimeSpec spec, QString dataDir, QObject* p
         emit status(QStringLiteral("Unpacking llama.cpp (%1)…").arg(variant_));
         QDir(stagingDir()).removeRecursively();
         QDir().mkpath(stagingDir());
-        run(Step::Unpack, QStringLiteral("tar"),
-            {"-xzf", dataDir_ + "/downloads/" + asset().url.fileName(), "-C", stagingDir()});
+        run(Step::Unpack, tarProgram(),
+            {"-xf", dataDir_ + "/downloads/" + asset().url.fileName(), "-C", stagingDir()});
     });
     connect(&process_, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [this](int code, QProcess::ExitStatus exit) {
@@ -103,8 +133,14 @@ void RuntimeInstaller::start(const HardwareProfile& hardware) {
         emit finished(false, QStringLiteral("Another ForgeStudio is already setting up llama.cpp"));
         return;
     }
-    if (hardware.arch != QStringLiteral("x86_64")) {
-        done(false, QStringLiteral("Only x86_64 is supported, not %1").arg(hardware.arch));
+#ifdef Q_OS_MACOS
+    const bool supported = hardware.arch == QStringLiteral("x86_64") ||
+                           hardware.arch == QStringLiteral("arm64");
+#else
+    const bool supported = hardware.arch == QStringLiteral("x86_64");
+#endif
+    if (!supported) {
+        done(false, QStringLiteral("This processor is not supported: %1").arg(hardware.arch));
         return;
     }
     // Integrated graphics share the CPU's memory and are untested, so they use the CPU build.

@@ -1,0 +1,53 @@
+name: build-windows
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Qt
+        run: |
+          pip install aqtinstall==3.1.21
+          aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt
+          "C:\Qt\6.8.3\msvc2022_64\bin" >> $env:GITHUB_PATH
+      - run: cmake -S . -B build -A x64 -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+        env:
+          QT_FORCE_STDERR_LOGGING: '1'
+      - name: Gather the program and its libraries
+        run: |
+          cmake --install build --config Release --prefix dist
+          windeployqt --release --no-translations dist\bin\forgestudio.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Installer
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+) LANGUAGES').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" "/DSource=$PWD\dist\bin" "/DOutput=$PWD\installer" packaging\windows\forgestudio.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forgestudio-windows
+          path: installer/*.exe
+          if-no-files-found: error
+      - name: Install and try it, without Qt on the path
+        run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notlike 'C:\Qt*' }) -join ';'
+          $setup = (Get-Item installer\*.exe).FullName
+          Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\ForgeStudio\forgestudio.exe"
+          function Run($argument) {
+            $p = Start-Process $app -ArgumentList $argument -Wait -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+            Get-Content out.txt, err.txt
+            if ($p.ExitCode -ne 0) { throw "$argument failed with $($p.ExitCode)" }
+          }
+          Run '--version'
+          Run '--scan'
+          Run '--setup-runtime'
+          Run '--list-models'
+          $window = Start-Process $app -PassThru
+          Start-Sleep 6
+          if ($window.HasExited) { throw "the window closed by itself" }
+          Stop-Process $window

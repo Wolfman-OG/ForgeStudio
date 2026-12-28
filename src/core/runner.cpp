@@ -5,10 +5,14 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 
-#include <sys/prctl.h>
+#ifndef Q_OS_WIN
 #include <unistd.h>
 
 #include <csignal>
+#endif
+#ifdef Q_OS_LINUX
+#include <sys/prctl.h>
+#endif
 
 #include "core/tools.hpp"
 
@@ -18,16 +22,25 @@ CommandRunner::CommandRunner(QObject* parent) : QObject(parent) {
     process_.setProcessChannelMode(QProcess::MergedChannels);
     timer_.setSingleShot(true);
     // Its own process group, so that children can be stopped with it.
+#ifndef Q_OS_WIN
     const pid_t parentPid = getpid();
     process_.setChildProcessModifier([parentPid] {
         setpgid(0, 0);
+#ifdef Q_OS_LINUX
         prctl(PR_SET_PDEATHSIG, SIGKILL);
         if (getppid() != parentPid) {
             _exit(1);
         }
+#else
+        static_cast<void>(parentPid);
+#endif
     });
+#endif
     connect(&process_, &QProcess::readyRead, this, &CommandRunner::collect);
-    connect(&process_, &QProcess::started, this, [this] { group_ = process_.processId(); });
+    connect(&process_, &QProcess::started, this, [this] {
+        group_ = process_.processId();
+        job_.add(process_);
+    });
     connect(&timer_, &QTimer::timeout, this, [this] {
         timedOut_ = true;
         killGroup();
@@ -121,6 +134,7 @@ void CommandRunner::start(const Command& command, const QString& bwrap, const QS
     } else {
         process_.start(command.program, command.arguments);
     }
+    group_ = process_.processId();  // at once: started() may be delivered later
     process_.closeWriteChannel();  // nothing will answer a prompt
 }
 
@@ -137,9 +151,13 @@ void CommandRunner::cancel() {
 }
 
 void CommandRunner::killGroup() {
+#ifdef Q_OS_WIN
+    job_.kill();
+#else
     if (group_ > 0) {
         ::kill(-static_cast<pid_t>(group_), SIGKILL);
     }
+#endif
 }
 
 void CommandRunner::collect() {

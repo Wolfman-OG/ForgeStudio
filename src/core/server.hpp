@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
+
+#include "core/process_group.hpp"
 #include <QUrl>
 
 class QNetworkReply;
@@ -50,6 +52,7 @@ private:
     void finish(const QString& error);
 
     ServerConfig config_;
+    ProcessGroup job_;
     QProcess process_;
     QNetworkAccessManager network_;
     QNetworkReply* health_ = nullptr;

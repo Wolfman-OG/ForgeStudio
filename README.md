@@ -2,7 +2,7 @@
 
 Local AI coding workspace built on `llama.cpp`, written in C++20 with Qt 6.
 
-Current state: 0.15.0, a pre-release, with optional online models, build tools and Blender. It has not yet been run with a real model on real
+Current state: 0.16.0, a pre-release, with optional online models, build tools and Blender. It has not yet been run with a real model on real
 hardware. See [HELP.md](HELP.md) to install and use it.
 
 From a terminal: `forgestudio --workspace <dir> --ask "What is in this folder?"`. Files are
@@ -33,7 +33,21 @@ Ubuntu 24.04, Ubuntu 26.04 and Linux Mint 22.
 
 Build on the base release, so the package also installs on newer ones.
 
-## Build
+## Windows and macOS (new in 0.16.0, tested only in CI)
+Download the installer from the latest run of `build-windows` or `build-macos` under the
+repository's Actions tab.
+
+- Windows 10 or 11, 64-bit Intel/AMD: unzip, then run `ForgeStudio-*-windows-x64-setup.exe`. It is
+  not code-signed, so SmartScreen may warn: choose More info, then Run anyway.
+- macOS 12 or newer: open the `.dmg` for your processor and drag ForgeStudio to Applications. It is
+  not notarized, so macOS blocks the first start; allow it under Privacy & Security.
+- Neither has a sandbox: a command you approve can do anything your account can.
+- On Apple Silicon `llama.cpp` uses Metal by itself, although ForgeStudio labels it "CPU".
+
+Windows build: Visual Studio 2022, Qt 6.8, then `cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt>` and
+`cmake --build build --config Release`. The installer script is `packaging/windows/forgestudio.iss`.
+
+## Build on Linux
     sudo apt install cmake g++ qt6-base-dev libvulkan-dev libgl1-mesa-dev dpkg-dev file
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel

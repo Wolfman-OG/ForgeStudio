@@ -5,6 +5,8 @@ model runs on your own computer, and the internet is used only to download `llam
 model. You can switch to an online model, which is faster and usually more capable.
 
 ## Install
+These steps are for Linux; for Windows and macOS see README.md.
+
 Download the `.deb`, then double-click it, or run:
 
     sudo apt install ./forgestudio_*.deb

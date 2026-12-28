@@ -1,12 +1,34 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.15.0 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.16.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.2 REQUIRED COMPONENTS Core Network Widgets)
-find_package(Vulkan REQUIRED)
+if(UNIX AND NOT APPLE)
+    find_package(Vulkan REQUIRED)
+    set(FORGESTUDIO_VULKAN Vulkan::Vulkan)
+    set(FORGESTUDIO_WORKSPACE src/core/workspace_posix.cpp)
+else()
+    # Only the headers: Windows loads vulkan-1.dll at run time and macOS has no Vulkan.
+    include(FetchContent)
+    FetchContent_Declare(vulkan_headers
+        GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+        GIT_TAG v1.3.296
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(vulkan_headers)
+    set(FORGESTUDIO_VULKAN Vulkan::Headers)
+    if(WIN32)
+        set(FORGESTUDIO_WORKSPACE src/core/workspace_win.cpp)
+    else()
+        set(FORGESTUDIO_WORKSPACE src/core/workspace_posix.cpp)
+    endif()
+endif()
+if(MSVC)
+    add_compile_options(/utf-8)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 
@@ -27,12 +49,14 @@ add_library(forgestudio_core STATIC
     src/core/server.cpp
     src/core/settings.cpp
     src/core/workspace.cpp
+    ${FORGESTUDIO_WORKSPACE}
+    src/core/process_group.cpp
     src/core/runtime.cpp
     src/core/gpu_vulkan.cpp
     src/core/hardware.cpp
 )
 target_include_directories(forgestudio_core PUBLIC src)
-target_link_libraries(forgestudio_core PUBLIC Qt6::Core Qt6::Network Vulkan::Vulkan)
+target_link_libraries(forgestudio_core PUBLIC Qt6::Core Qt6::Network ${FORGESTUDIO_VULKAN})
 
 add_library(forgestudio_ui STATIC
     src/ui/chat_panel.cpp
@@ -112,7 +136,23 @@ if(BUILD_TESTING)
     set_tests_properties(ui PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endif()
 
-install(TARGETS forgestudio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+set_target_properties(forgestudio PROPERTIES
+    WIN32_EXECUTABLE ON
+    MACOSX_BUNDLE ON
+    MACOSX_BUNDLE_BUNDLE_NAME ForgeStudio
+    MACOSX_BUNDLE_GUI_IDENTIFIER io.github.wolfman-og.forgestudio
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+
+if(WIN32)
+    # The C++ runtime DLLs go next to the program, so no separate redistributable is needed.
+    set(CMAKE_INSTALL_UCRT_LIBRARIES FALSE)
+    include(InstallRequiredSystemLibraries)
+endif()
+
+install(TARGETS forgestudio
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    BUNDLE DESTINATION .)
 
 if(UNIX AND NOT APPLE)
     install(FILES packaging/linux/forgestudio.desktop

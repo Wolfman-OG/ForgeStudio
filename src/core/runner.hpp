@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QTimer>
 
+#include "core/process_group.hpp"
+
 namespace forgestudio {
 
 struct Command {
@@ -46,6 +48,7 @@ private:
     void collect();
     void killGroup();
 
+    ProcessGroup job_;
     QProcess process_;
     QTimer timer_;
     QByteArray tail_;  // the end of the output, where errors are

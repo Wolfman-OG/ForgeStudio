@@ -61,6 +61,7 @@ ServerSupervisor::ServerSupervisor(QObject* parent) : QObject(parent) {
         }
     });
 #endif
+    connect(&process_, &QProcess::started, this, [this] { job_.add(process_); });
     connect(&pollTimer_, &QTimer::timeout, this, &ServerSupervisor::poll);
     connect(&startTimer_, &QTimer::timeout, this,
             [this] { fail(QStringLiteral("The model took too long to load")); });
@@ -78,6 +79,9 @@ ServerSupervisor::ServerSupervisor(QObject* parent) : QObject(parent) {
 ServerSupervisor::~ServerSupervisor() {
     process_.disconnect(this);
     if (process_.state() != QProcess::NotRunning) {
+#ifdef Q_OS_WIN
+        job_.kill();  // a console program cannot be asked to stop
+#endif
         process_.terminate();
         if (!process_.waitForFinished(5000)) {
             process_.kill();
@@ -116,7 +120,7 @@ void ServerSupervisor::start(const ServerConfig& config) {
     }
 
     apiKey_ = randomKey();
-    auto environment = QProcessEnvironment::systemEnvironment();
+    auto environment = serverEnvironment();
     // The environment, unlike the command line, is not visible to other users.
     environment.insert(QStringLiteral("LLAMA_API_KEY"), QString::fromLatin1(apiKey_));
     process_.setProcessEnvironment(environment);
@@ -137,8 +141,12 @@ void ServerSupervisor::stop() {
     stopping_ = true;
     pollTimer_.stop();
     startTimer_.stop();
+#ifdef Q_OS_WIN
+    job_.kill();
+#else
     process_.terminate();
     killTimer_.start();
+#endif
 }
 
 void ServerSupervisor::poll() {
@@ -174,6 +182,7 @@ void ServerSupervisor::readLog() {
 void ServerSupervisor::fail(const QString& error) {
     failure_ = error;
     stopping_ = true;
+    job_.kill();
     process_.kill();
 }
 

@@ -76,18 +76,71 @@ void addFromMenu(QStringList& found, const QString& command) {
 QStringList findAllPrograms(const QString& command) {
     const bool blender = command == QStringLiteral("blender");
     const bool code = command == QStringLiteral("code");
-    const QStringList names =
+    QStringList names =
         code ? QStringList{"code", "code-insiders", "codium"} : QStringList{command};
+#ifdef Q_OS_WIN
+    // "python3" on Windows is usually the Microsoft Store stub.
+    if (command == QStringLiteral("python3")) {
+        names = QStringList{"python"};
+    } else if (command == QStringLiteral("make")) {
+        names = QStringList{"make", "mingw32-make"};
+    }
+#endif
     QStringList found;
     for (const QString& name : names) {
-        add(found, QStandardPaths::findExecutable(name));
+        const QString onPath = QStandardPaths::findExecutable(name);
+        if (!onPath.contains(QStringLiteral("WindowsApps"))) {
+            add(found, onPath);
+        }
+#if defined(Q_OS_MACOS)
+        // Apps started from the Finder get a very short path.
+        add(found, QStandardPaths::findExecutable(name, {"/opt/homebrew/bin", "/usr/local/bin"}));
+#elif !defined(Q_OS_WIN)
         // Desktop launchers may not have /snap/bin on the path.
         add(found, QStandardPaths::findExecutable(name, {"/snap/bin"}));
+#endif
     }
     if (!blender && !code) {
         return found;
     }
     const QString home = QDir::homePath();
+#if defined(Q_OS_WIN)
+    for (const QString& variable : {QStringLiteral("ProgramFiles"), QStringLiteral("LOCALAPPDATA"),
+                                    QStringLiteral("ProgramFiles(x86)")}) {
+        const QString base =
+            QDir::fromNativeSeparators(qEnvironmentVariable(variable.toLatin1().constData()));
+        if (base.isEmpty()) {
+            continue;
+        }
+        if (blender) {
+            for (const QString& folder :
+                 folders(base + "/Blender Foundation", QStringLiteral("Blender*"))) {
+                add(found, folder + "/blender.exe");
+            }
+            add(found, base + "/Steam/steamapps/common/Blender/blender.exe");
+        } else {
+            for (const QString& app : {QStringLiteral("/Microsoft VS Code"),
+                                       QStringLiteral("/Programs/Microsoft VS Code"),
+                                       QStringLiteral("/Programs/VSCodium"),
+                                       QStringLiteral("/VSCodium")}) {
+                add(found, base + app + "/bin/" +
+                               (app.endsWith("VSCodium") ? "codium.cmd" : "code.cmd"));
+            }
+        }
+    }
+#elif defined(Q_OS_MACOS)
+    for (const QString& apps : {QStringLiteral("/Applications"), home + "/Applications",
+                                home + "/Downloads"}) {
+        if (blender) {
+            for (const QString& app : folders(apps, QStringLiteral("Blender*.app"))) {
+                add(found, app + "/Contents/MacOS/Blender");
+            }
+        } else {
+            add(found, apps + "/Visual Studio Code.app/Contents/Resources/app/bin/code");
+            add(found, apps + "/VSCodium.app/Contents/Resources/app/bin/codium");
+        }
+    }
+#endif
     const QStringList ids =
         blender ? QStringList{"org.blender.Blender"}
                 : QStringList{"com.visualstudio.code", "com.vscodium.codium"};

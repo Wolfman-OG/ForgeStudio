@@ -2,6 +2,7 @@
 """Stands in for llama-server in tests. The "model" file holds the behaviour to imitate."""
 import json
 import os
+import socketserver
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -41,4 +42,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 print("fake server listening; args: " + " ".join(args), flush=True)
-HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+class Server(HTTPServer):
+    def server_bind(self):  # HTTPServer looks up the host name here, which is slow on macOS
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+Server(("127.0.0.1", port), Handler).serve_forever()
