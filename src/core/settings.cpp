@@ -21,6 +21,7 @@ Settings loadSettings(const QString& dataDir) {
     }
     settings.blender = json["blender"].toString();
     settings.code = json["code"].toString();
+    settings.blenderMcp = json["blender_mcp"].toString();
     return settings;
 }
 
@@ -32,7 +33,8 @@ bool saveSettings(const QString& dataDir, const Settings& settings) {
     }
     file.write(QJsonDocument(QJsonObject{{"theme", settings.theme},
                                          {"blender", settings.blender},
-                                         {"code", settings.code}})
+                                         {"code", settings.code},
+                                         {"blender_mcp", settings.blenderMcp}})
                    .toJson());
     return file.commit();
 }

@@ -234,6 +234,7 @@ void MainWindow::setModels(const QList<ModelInfo>& models, ModelInstaller* insta
         action->setChecked(action->data().toString() == settings_.theme);
     }
     chat_->setConnections(settings_.blender, settings_.code);
+    chat_->setBlenderServer(settings_.blenderMcp);
     modelPanel_ = new ModelPanel(installer, this);
     modelPanel_->hide();
     connect(modelPanel_, &ModelPanel::browseRequested, this, &MainWindow::showHub);
@@ -403,6 +404,7 @@ void MainWindow::showSettings() {
         settings_ = dialog->settings();
         settings_.theme = theme;  // the Theme menu owns it
         chat_->setConnections(settings_.blender, settings_.code);
+        chat_->setBlenderServer(settings_.blenderMcp);
         if (!saveSettings(dataDir_, settings_)) {
             QMessageBox::warning(this, QStringLiteral("ForgeStudio"),
                                  QStringLiteral("The settings could not be saved."));

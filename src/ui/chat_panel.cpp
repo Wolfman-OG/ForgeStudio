@@ -102,6 +102,17 @@ ChatPanel::ChatPanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(status_);
     layout->addLayout(bottom);
 
+    connect(&mcp_, &McpClient::readyChanged, this, [this] {
+        toolLog_->appendPlainText(QStringLiteral("Live Blender server started."));
+        if (agent_ && !agent_->busy()) {
+            agent_->warmUp();  // there are more tools to read now
+        }
+    });
+    connect(&mcp_, &McpClient::failed, this, [this](const QString& why) {
+        toolLog_->appendPlainText(
+            QStringLiteral("Live Blender is not available, using the background one.\n%1")
+                .arg(why.left(600)));
+    });
     connect(choose_, &QPushButton::clicked, this, &ChatPanel::chooseWorkspace);
     connect(clear_, &QPushButton::clicked, this, &ChatPanel::newConversation);
     connect(send_, &QPushButton::clicked, this, &ChatPanel::sendOrStop);
@@ -292,6 +303,29 @@ void ChatPanel::setConnections(const QString& blender, const QString& code) {
     applyPrograms();
 }
 
+void ChatPanel::setBlenderServer(const QString& command) {
+    if (command == mcpCommand_) {
+        return;
+    }
+    mcpCommand_ = command;
+    applyMcp();
+}
+
+void ChatPanel::applyMcp() {
+    const bool wanted = allowPrograms_->isChecked() && !quickChat_->isChecked() &&
+                        !mcpCommand_.isEmpty();
+    if (!wanted) {
+        mcp_.stop();
+        mcpStarted_.clear();
+    } else if (mcpStarted_ != mcpCommand_ || !mcp_.running()) {
+        mcpStarted_ = mcpCommand_;
+        mcp_.start(mcpCommand_);
+    }
+    if (agent_) {
+        agent_->setMcp(&mcp_);
+    }
+}
+
 void ChatPanel::openInCode() {
     if (workspace_) {
         launch(findProgram(QStringLiteral("code"), codePath_), {workspace_->root()},
@@ -331,6 +365,7 @@ void ChatPanel::applyPrograms() {
         programs_ = detectPrograms(blenderPath_, codePath_);
         detected_ = true;
     }
+    applyMcp();
     if (agent_) {
         agent_->setPrograms(allowed ? programs_ : Programs(), {privateDir_});
         agent_->setToolsEnabled(!quickChat_->isChecked());

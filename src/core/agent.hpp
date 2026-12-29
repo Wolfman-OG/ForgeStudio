@@ -6,6 +6,7 @@
 #include <QUrl>
 
 #include "core/chat_stream.hpp"
+#include "core/mcp_client.hpp"
 #include "core/programs.hpp"
 #include "core/provider.hpp"
 #include "core/tools.hpp"
@@ -42,6 +43,9 @@ public:
     // Offers the model these programs; none by default. They cannot see `hidden` folders.
     void setPrograms(const Programs& programs, const QStringList& hidden = {});
 
+    // Offers the tools of a running MCP server too; null for none. Not owned.
+    void setMcp(McpClient* mcp);
+
 signals:
     void warmUpProgress(int percent);  // -1 when it is over
     void activity(const QString& what);  // what the model is doing, for a status line
@@ -56,6 +60,8 @@ signals:
 private:
     void offerCommand(const ToolCall& call);
     void commandFinished(int code, const QString& output);
+    void mcpTool(const QString& name, const QString& arguments);
+    void mcpFinished(bool ok, const QString& text, const QString& image);
     void request();
     QJsonObject requestBody(QJsonArray messages) const;
     QNetworkReply* post(const QJsonObject& body);
@@ -83,6 +89,10 @@ private:
     QStringList hidden_;
     Command command_;  // the one waiting for approval or running
     CommandRunner runner_;
+    McpClient* mcp_ = nullptr;
+    QString mcpName_;  // the MCP call waiting for approval or running; else empty
+    QJsonObject mcpArguments_;
+    bool mcpRunning_ = false;
     QString waitingBefore_;
     bool awaitingApproval_ = false;
     bool busy_ = false;

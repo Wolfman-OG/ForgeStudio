@@ -1,6 +1,7 @@
 #include "ui/settings_dialog.hpp"
 
 #include "core/locate.hpp"
+#include "core/mcp_client.hpp"
 #include "core/programs.hpp"
 
 #include <QComboBox>
@@ -28,7 +29,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, const QString& modelSum
                                QWidget* parent)
     : QDialog(parent), theme_(settings.theme) {
     setWindowTitle(QStringLiteral("Settings"));
-    resize(640, 420);
+    resize(660, 600);
     auto* tabs = new QTabWidget(this);
     tabs->setObjectName(QStringLiteral("tabs"));
 
@@ -67,6 +68,7 @@ SettingsDialog::SettingsDialog(const Settings& settings, const QString& modelSum
                       settings.blender));
     connectionLayout->addWidget(connectionBox(code_, QStringLiteral("VS Code"),
                                               QStringLiteral("code"), settings.code));
+    connectionLayout->addWidget(mcpBox(settings.blenderMcp));
     connectionLayout->addStretch();
     tabs->addTab(connections, QStringLiteral("Connections"));
 
@@ -84,6 +86,7 @@ Settings SettingsDialog::settings() const {
     settings.theme = theme_;
     settings.blender = blender_.path->text().trimmed();
     settings.code = code_.path->text().trimmed();
+    settings.blenderMcp = mcp_->text().trimmed();
     return settings;
 }
 
@@ -127,6 +130,92 @@ QWidget* SettingsDialog::connectionBox(Connection& connection, const QString& ti
     });
     connect(check, &QPushButton::clicked, this, [this, c] { test(*c); });
     refresh(connection);
+    return box;
+}
+
+QWidget* SettingsDialog::mcpBox(const QString& command) {
+    auto* box = new QGroupBox(QStringLiteral("Live Blender (MCP)"), this);
+    auto* note = new QLabel(
+        QStringLiteral("Optional. Works in the Blender you have open, through its MCP add-on. "
+                       "Leave empty to use only the background Blender."),
+        box);
+    note->setWordWrap(true);
+    mcp_ = new QLineEdit(command, box);
+    mcp_->setObjectName(QStringLiteral("mcpCommand"));
+    mcp_->setPlaceholderText(QStringLiteral("Command that starts the MCP server"));
+    auto* state = new QLabel(box);
+    state->setObjectName(QStringLiteral("mcpState"));
+    state->setTextFormat(Qt::PlainText);
+    state->setWordWrap(true);
+    auto* folder = new QPushButton(QStringLiteral("Server folder…"), box);
+    auto* check = new QPushButton(QStringLiteral("Test"), box);
+    check->setObjectName(QStringLiteral("mcpTest"));
+    auto* row = new QHBoxLayout;
+    row->addWidget(mcp_, 1);
+    row->addWidget(folder);
+    row->addWidget(check);
+    auto* layout = new QVBoxLayout(box);
+    layout->addWidget(note);
+    layout->addLayout(row);
+    layout->addWidget(state);
+    connect(folder, &QPushButton::clicked, this, [this] {
+        QString chosen = QFileDialog::getExistingDirectory(
+            this, QStringLiteral("Choose the downloaded blender_mcp folder"));
+        if (chosen.isEmpty()) {
+            return;
+        }
+        if (QFileInfo::exists(chosen + "/mcp/pyproject.toml")) {
+            chosen += QStringLiteral("/mcp");
+        }
+        mcp_->setText(QStringLiteral("uv --directory \"%1\" run blender-mcp")
+                          .arg(QDir::toNativeSeparators(chosen)));
+    });
+    connect(check, &QPushButton::clicked, this, [this, state] {
+        if (mcp_->text().trimmed().isEmpty()) {
+            state->setText(QStringLiteral("Enter the command first."));
+            return;
+        }
+        state->setText(QStringLiteral("Starting the server…"));
+        auto* client = new McpClient(this);
+        connect(client, &McpClient::failed, this, [client, state](const QString& why) {
+            state->setText(why);
+            client->deleteLater();
+        });
+        connect(client, &McpClient::readyChanged, this, [client, state] {
+            // The server can run while Blender is closed, so ask it about the scene too.
+            QString probe;
+            for (const auto& entry : client->tools()) {
+                const QString name = entry.toObject()["name"].toString();
+                if (name == "get_objects_summary" ||
+                    (probe.isEmpty() && !name.endsWith("_for_cli") &&
+                     name.contains("summary"))) {
+                    probe = name;
+                }
+            }
+            const auto count = client->tools().size();
+            if (probe.isEmpty()) {
+                state->setText(QStringLiteral("The server started and offers %1 tools. Whether "
+                                              "it reaches Blender was not checked.")
+                                   .arg(count));
+                client->deleteLater();
+                return;
+            }
+            connect(client, &McpClient::called, client,
+                    [client, state, count](bool ok, const QString& text) {
+                        state->setText(
+                            ok ? QStringLiteral("The server answers (%1 tools). Blender "
+                                                "replied:\n%2")
+                                     .arg(count)
+                                     .arg(text.left(300))
+                               : QStringLiteral("The server started, but not Blender. Is it open "
+                                                "with the add-on running?\n%1")
+                                     .arg(text.left(600)));
+                        client->deleteLater();
+                    });
+            client->call(probe, {}, 30000);
+        });
+        client->start(mcp_->text().trimmed());
+    });
     return box;
 }
 

@@ -4,6 +4,8 @@
 #include <QNetworkRequest>
 #include <QJsonObject>
 #include <QMetaMethod>
+
+#include "core/mcp_tools.hpp"
 #include <QNetworkProxy>
 #include <QNetworkReply>
 
@@ -80,6 +82,11 @@ QJsonObject Agent::requestBody(QJsonArray messages) const {
         QJsonArray tools = toolSchemas();
         for (const auto& schema : programSchemas(programs_)) {
             tools.append(schema);
+        }
+        if (mcp_ != nullptr && mcp_->ready()) {
+            for (const auto& schema : mcpSchemas(mcp_->tools(), endpoint_.local())) {
+                tools.append(schema);
+            }
         }
         body.insert("tools", tools);
     } else {
@@ -211,6 +218,11 @@ void Agent::nextTool() {
     }
     const QJsonObject function = calls_[nextCall_].toObject()["function"].toObject();
     const QString name = function["name"].toString();
+    mcpName_.clear();
+    if (name.startsWith("mcp_") && mcp_ != nullptr) {
+        mcpTool(name.mid(4), function["arguments"].toString());
+        return;
+    }
     ToolCall call;
     QString error;
     if (!parseToolCall(name, function["arguments"].toString(), &call, &error)) {
@@ -270,6 +282,12 @@ void Agent::approve(bool allowed) {
                 toolResult(QStringLiteral("The user rejected this. Do not retry it."), true);
                 return;
             }
+            if (!mcpName_.isEmpty()) {
+                emit activity(QStringLiteral("Working in Blender"));
+                mcpRunning_ = true;
+                mcp_->call(mcpName_, mcpArguments_);
+                return;
+            }
             if (waiting_.runsProgram()) {
                 Command now;
                 QString error;
@@ -302,6 +320,78 @@ void Agent::approve(bool allowed) {
 void Agent::setPrograms(const Programs& programs, const QStringList& hidden) {
     programs_ = programs;
     hidden_ = hidden;
+}
+
+void Agent::setMcp(McpClient* mcp) {
+    if (mcp == mcp_) {
+        return;
+    }
+    if (mcp_ != nullptr) {
+        mcp_->disconnect(this);
+    }
+    mcp_ = mcp;
+    if (mcp_ != nullptr) {
+        connect(mcp_, &McpClient::called, this, &Agent::mcpFinished);
+    }
+}
+
+void Agent::mcpTool(const QString& name, const QString& arguments) {
+    emit toolStarted("mcp_" + name, {});
+    if (!busy_) {
+        return;
+    }
+    const QJsonObject tool = mcp_->tool(name);
+    const auto document = QJsonDocument::fromJson(
+        arguments.trimmed().isEmpty() ? QByteArray("{}") : arguments.toUtf8());
+    if (!tools_ || !programs_.any() || tool.isEmpty()) {
+        toolResult(QStringLiteral("Error: that Blender tool is not available"), false);
+        return;
+    }
+    if (!document.isObject()) {
+        toolResult(QStringLiteral("Error: The arguments are not a valid JSON object"), false);
+        return;
+    }
+    mcpName_ = name;
+    mcpArguments_ = document.object();
+    waiting_ = {};
+    if (mcpReadOnly(tool)) {
+        mcpRunning_ = true;
+        mcp_->call(mcpName_, mcpArguments_);
+        return;
+    }
+    static const QMetaMethod signal = QMetaMethod::fromSignal(&Agent::commandRequested);
+    if (!isSignalConnected(signal)) {
+        toolResult(QStringLiteral("Error: running programs is not allowed"), false);
+        return;
+    }
+    // Code is shown as code; anything else as the arguments themselves.
+    QString details = QStringLiteral("Runs inside your open Blender, NOT SANDBOXED: it can do "
+                                     "anything your account can.\n\n");
+    const QString code = mcpArguments_["code"].toString();
+    details += code.isEmpty()
+                   ? QString::fromUtf8(QJsonDocument(mcpArguments_).toJson())
+                   : code;
+    awaitingApproval_ = true;
+    emit commandRequested("Live Blender: " + name, details);
+}
+
+void Agent::mcpFinished(bool ok, const QString& text, const QString& image) {
+    if (!busy_ || !mcpRunning_) {
+        return;
+    }
+    mcpRunning_ = false;
+    if (!image.isEmpty()) {
+        emit imageProduced(image);
+    }
+    QString result = text.size() > kMaxToolOutput
+                         ? text.left(kMaxToolOutput) + "\n[cut off]"
+                         : text;
+    if (!ok) {
+        result = "Error: " + result +
+                 "\nIf Blender is closed, ask the user to open it, or use the blender tool, "
+                 "which works in the background.";
+    }
+    toolResult(result, ok);
 }
 
 void Agent::offerCommand(const ToolCall& call) {
@@ -391,6 +481,9 @@ void Agent::cancel() {
 
 void Agent::end(bool ok, const QString& error) {
     runner_.cancel();
+    if (std::exchange(mcpRunning_, false)) {
+        mcp_->cancel();
+    }
     answerPendingCalls(QStringLiteral("Not run: the request was stopped."));
     calls_ = {};
     awaitingApproval_ = false;
