@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ForgeStudio VERSION 0.16.0 LANGUAGES CXX)
+project(ForgeStudio VERSION 0.17.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,6 +51,8 @@ add_library(forgestudio_core STATIC
     src/core/workspace.cpp
     ${FORGESTUDIO_WORKSPACE}
     src/core/process_group.cpp
+    src/core/mcp_client.cpp
+    src/core/mcp_tools.cpp
     src/core/runtime.cpp
     src/core/gpu_vulkan.cpp
     src/core/hardware.cpp
@@ -122,6 +124,11 @@ if(BUILD_TESTING)
     add_executable(test_programs tests/test_programs.cpp)
     target_link_libraries(test_programs PRIVATE forgestudio_core Qt6::Test)
     add_test(NAME programs COMMAND test_programs)
+
+    add_executable(test_mcp tests/test_mcp.cpp)
+    target_link_libraries(test_mcp PRIVATE forgestudio_core Qt6::Test)
+    target_compile_definitions(test_mcp PRIVATE SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    add_test(NAME mcp COMMAND test_mcp)
 
     add_executable(test_hub tests/test_hub.cpp)
     target_link_libraries(test_hub PRIVATE forgestudio_ui Qt6::Test)

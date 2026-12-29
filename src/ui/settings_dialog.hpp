@@ -33,10 +33,12 @@ private:
     void refresh(const Connection& connection);
     void test(const Connection& connection);
     void testBlender(QLabel* state, const QString& blender);
+    QWidget* mcpBox(const QString& command);
 
     QString theme_;  // chosen in the Theme menu; passed through unchanged
     Connection blender_;
     Connection code_;
+    QLineEdit* mcp_ = nullptr;
 };
 
 }  // namespace forgestudio

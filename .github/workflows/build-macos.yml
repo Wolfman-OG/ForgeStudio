@@ -32,7 +32,12 @@ jobs:
           codesign --force --deep --sign - image/ForgeStudio.app
           ln -s /Applications image/Applications
           version=$(sed -n 's/.*VERSION \([0-9.]*\) LANGUAGES.*/\1/p' CMakeLists.txt)
-          hdiutil create -volname ForgeStudio -srcfolder image -ov -format UDZO "ForgeStudio-$version-macos-${{ matrix.name }}.dmg"
+          # hdiutil on GitHub's runners sometimes reports "Resource busy"; try again.
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname ForgeStudio -srcfolder image -ov -format UDZO "ForgeStudio-$version-macos-${{ matrix.name }}.dmg" && break
+            [ "$attempt" = 5 ] && exit 1
+            sleep 15
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: forgestudio-macos-${{ matrix.name }}

@@ -120,6 +120,24 @@ Try: "Write hello.cpp and a CMakeLists.txt, then configure and build it." or "Wr
 script that makes a red cube with a camera and a light and saves cube.blend. Run it, then render
 cube.png."
 
+## Live Blender (MCP)
+
+Optional. The model works in the Blender you have open, through Blender's own MCP add-on. Without
+it, ForgeStudio runs Blender in the background as before.
+
+1. Use Blender 5.1 or newer, and install and start the MCP add-on (the same one Claude Desktop uses).
+2. Install [uv](https://docs.astral.sh/uv/) and download the server:
+   `git clone https://projects.blender.org/lab/blender_mcp.git`
+3. In **Settings > Connections**, under **Live Blender (MCP)**, press **Server folder…** and choose
+   the `blender_mcp` folder.
+4. Press **Test** with Blender open, then **OK**.
+5. In the chat, tick **Let the model run builds, Blender and VS Code**. Quick chat must be off.
+
+Code the model wants to run is shown first for you to approve. It runs inside your Blender with
+no sandbox, so save your work before you start. A local model is given only three of the tools,
+to leave room for your question; an online model gets them all. Pictures Blender returns are shown
+to you, but the model cannot see them.
+
 ## Buttons
 The line above the message box shows what the model is doing and for how long.
 

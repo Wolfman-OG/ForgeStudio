@@ -38,6 +38,8 @@ public:
     void newConversation();
     // Paths chosen in Settings; empty means find the program automatically.
     void setConnections(const QString& blender, const QString& code);
+    // Command of Blender's MCP server; empty for none. It runs only while programs are allowed.
+    void setBlenderServer(const QString& command);
 
 signals:
     void busyChanged(bool busy);
@@ -50,6 +52,7 @@ private:
     void showActivity(const QString& what);
     void tick();
     void applyPrograms();
+    void applyMcp();
     void openInCode();
     void openInBlender();
     void launch(const QString& program, const QStringList& arguments, const QString& name);
@@ -68,6 +71,9 @@ private:
     Programs programs_;
     bool detected_ = false;
     std::unique_ptr<Workspace> workspace_;  // outlives agent_, which points at it
+    McpClient mcp_;  // before agent_, which points at it
+    QString mcpCommand_;
+    QString mcpStarted_;  // the command it was last started with
     std::unique_ptr<Agent> agent_;
     QLabel* folder_;
     QPushButton* choose_;
